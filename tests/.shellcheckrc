@@ -1,0 +1,6 @@
+# The tests source lib.sh beside them.
+source-path=SCRIPTDIR
+# Single-quoted $ is deliberate here: those commands expand on the stand-in
+# VM, not in the test. `a && ok || bad` and sed-prefixed output are the
+# tests' reporting idiom.
+disable=SC2016,SC2015,SC2001

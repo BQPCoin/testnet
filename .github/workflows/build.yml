@@ -1,0 +1,95 @@
+# Builds a BQPCoin commit reproducibly (its own scripts/reproducible_build.sh,
+# twice, compared) and stages it in the bucket for the VMs. With
+# expect_sha256 (the draft release's SHA256SUMS line for x86-64), the build
+# must be byte for byte that release's binary.
+name: build
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: BQPCoin/BQPCoin commit (full SHA)
+        required: true
+      expect_sha256:
+        description: SHA-256 the x86-64 binary must have (empty to skip)
+        required: false
+        default: ""
+permissions:
+  actions: read
+  contents: write
+  id-token: write
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      COMMIT: ${{ inputs.commit }}
+      EXPECT: ${{ inputs.expect_sha256 }}
+      GCP_PROJECT: ${{ vars.GCP_PROJECT }}
+      GCP_BUCKET: ${{ vars.GCP_BUCKET }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: One step at a time
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ops/guard.sh
+      - name: Inputs
+        id: in
+        run: |
+          [[ $COMMIT =~ ^[0-9a-f]{40}$ ]] || { echo "commit must be a full 40-hex SHA"; exit 1; }
+          [[ -z $EXPECT || $EXPECT =~ ^[0-9a-f]{64}$ ]] || { echo "expect_sha256 must be 64 hex digits"; exit 1; }
+          echo "toolchain=$(python3 -c 'import json; print(json.load(open("testnet.json"))["toolchain"])')" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v5
+        with:
+          repository: BQPCoin/BQPCoin
+          ref: ${{ inputs.commit }}
+          path: bqpcoin
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ steps.in.outputs.toolchain }}
+      - name: Reproducible build (twice, compared)
+        run: cd bqpcoin && scripts/reproducible_build.sh --check ../dist
+      - name: Stage
+        run: |
+          bins=(dist/bqpcoin-*-x86_64-linux)
+          if [ ${#bins[@]} != 1 ] || [ ! -f "${bins[0]}" ]; then
+            echo "expected one x86-64 binary in dist/"; exit 1
+          fi
+          name=$(basename "${bins[0]}")
+          mkdir stage
+          cp "dist/$name" stage/bqpcoin
+          cp "dist/$name.sha256" stage/bqpcoin.sha256
+          cp "dist/$name.buildinfo" stage/bqpcoin.buildinfo
+          cp bqpcoin/scripts/evidence.py bqpcoin/scripts/hosted_plan.py stage/
+          got=$(sha256sum stage/bqpcoin | cut -d' ' -f1)
+          echo "built $name: $got"
+          if [ -n "$EXPECT" ] && [ "$got" != "$EXPECT" ]; then
+            echo "the build's SHA-256 $got isn't the expected $EXPECT"; exit 1
+          fi
+          grep -q "^commit: *$COMMIT" stage/bqpcoin.buildinfo
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_SA }}
+      - uses: google-github-actions/setup-gcloud@v2
+      - name: Upload to the bucket
+        # A staged build is never replaced. If one exists for the commit,
+        # this build must be the same binary (it is reproducible); else
+        # the run fails.
+        run: |
+          dest="$GCP_BUCKET/builds/$COMMIT"
+          if gcloud storage cat "$dest/bqpcoin.sha256" > staged.sha256 2>/dev/null; then
+            if [ "$(cut -d' ' -f1 staged.sha256)" = "$(cut -d' ' -f1 stage/bqpcoin.sha256)" ]; then
+              echo "already staged, the same binary"
+            else
+              echo "a different binary is already staged for $COMMIT: $(cat staged.sha256)"; exit 1
+            fi
+          else
+            gcloud storage cp stage/* "$dest/"
+          fi
+      - name: Record
+        run: |
+          . ops/lib.sh
+          mkdir rec && cp stage/bqpcoin.sha256 stage/bqpcoin.buildinfo rec/
+          run_json "$COMMIT" "" "" > rec/run.json
+          ops/record.sh rec "builds/$COMMIT/$(run_dir build)" "build $COMMIT"

@@ -1,0 +1,130 @@
+# Creates (or updates) the five VMs of testnet.json on a staged build, on
+# the bqpcoin-testnet network, waits until each has installed it, and
+# records the hosts' addresses as a roster for scripts/hosted_plan.py.
+#
+# Every VM belongs to a rehearsal: an ID (this deploy's run ID when it
+# starts one) in its metadata and in its evidence directory as REHEARSAL,
+# which collect checks. fresh=true starts a new rehearsal: it stops any node
+# and watcher, deletes each host's chain, wallet and evidence, and gives
+# every VM the new ID. Without it the VMs keep theirs, and the deploy
+# refuses to change the build under a running node, or to leave the hosts
+# in different rehearsals.
+name: deploy
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: The staged build's commit (run build first)
+        required: true
+      fresh:
+        description: Start a new rehearsal (stop nodes, delete chains, wallets and evidence)
+        type: boolean
+        default: false
+permissions:
+  actions: read
+  contents: write
+  id-token: write
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      COMMIT: ${{ inputs.commit }}
+      GCP_PROJECT: ${{ vars.GCP_PROJECT }}
+      GCP_BUCKET: ${{ vars.GCP_BUCKET }}
+      NODE_SA: testnet-node@${{ vars.GCP_PROJECT }}.iam.gserviceaccount.com
+    steps:
+      - uses: actions/checkout@v5
+      - name: One step at a time
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ops/guard.sh
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_SA }}
+      - uses: google-github-actions/setup-gcloud@v2
+      - name: Create or update the VMs
+        env:
+          FRESH: ${{ inputs.fresh }}
+        run: |
+          [[ $COMMIT =~ ^[0-9a-f]{40}$ ]] || { echo "commit must be a full 40-hex SHA"; exit 1; }
+          gcloud storage ls "$GCP_BUCKET/builds/$COMMIT/bqpcoin" >/dev/null || { echo "no staged build for $COMMIT: run build first"; exit 1; }
+          . ops/lib.sh
+          meta_files=startup-script=setup/node-startup.sh,run-step=setup/run-step,wallet-create=setup/wallet-create
+          # The lease the hourly safeguard enforces, renewed by every deploy.
+          lease=$(( $(date +%s) + $(cfg "['lease_hours']") * 3600 ))
+          for h in $(hosts); do
+            name=$(vm "$h") z=$(zone "$h")
+            if gcloud compute instances describe "$name" --project "$GCP_PROJECT" --zone "$z" >/dev/null 2>&1; then
+              old=$(gcloud compute instances describe "$name" --project "$GCP_PROJECT" --zone "$z" \
+                --format='value(metadata.items.rehearsal)')
+              if [ "$FRESH" = true ]; then
+                rehearsal=$GITHUB_RUN_ID
+                as_root "$h" "pkill -u bqpcoin || true; sleep 5; pkill -9 -u bqpcoin || true
+                  rm -rf /var/lib/bqpcoin-test /var/lib/bqpcoin-evidence /home/bqpcoin/.wallet-create.json /home/bqpcoin/.bqpcoin_secrets"
+              else
+                rehearsal=${old:-$GITHUB_RUN_ID}
+                running=$(as_root "$h" "pgrep -u bqpcoin -f '/opt/bqpcoin/bqpcoin node' >/dev/null && cat /opt/bqpcoin/READY || true")
+                if [ -n "$running" ] && [ "$running" != "$COMMIT" ]; then
+                  echo "$h runs a node on $running: stop it first, or deploy with fresh=true"; exit 1
+                fi
+              fi
+              gcloud compute instances add-metadata "$name" --project "$GCP_PROJECT" --zone "$z" \
+                --metadata "build=$GCP_BUCKET/builds/$COMMIT,rehearsal=$rehearsal" --metadata-from-file "$meta_files"
+              gcloud compute instances add-labels "$name" --project "$GCP_PROJECT" --zone "$z" --labels "bqpcoin-lease=$lease"
+              as_root "$h" "google_metadata_script_runner startup"
+            else
+              rehearsal=$GITHUB_RUN_ID
+              gcloud compute instances create "$name" --project "$GCP_PROJECT" --zone "$z" \
+                --machine-type "$(cfg "['machine_type']")" --boot-disk-size "$(cfg "['disk_gb']")GB" \
+                --image-family "$(cfg "['image_family']")" --image-project "$(cfg "['image_project']")" \
+                --subnet "$(subnet "$z")" --address "$name" --tags bqpcoin-test --shielded-secure-boot \
+                --labels "bqpcoin-lease=$lease" \
+                --service-account "$NODE_SA" --scopes https://www.googleapis.com/auth/devstorage.read_only \
+                --metadata "node=$h,build=$GCP_BUCKET/builds/$COMMIT,rehearsal=$rehearsal" \
+                --metadata-from-file "$meta_files"
+            fi
+          done
+      - name: Wait until every VM has installed the build, in one rehearsal
+        run: |
+          . ops/lib.sh
+          for h in $(hosts); do
+            for i in $(seq 40); do
+              got=$(as_root "$h" "cat /opt/bqpcoin/READY 2>/dev/null" 2>/dev/null || true)
+              [ "$got" = "$COMMIT" ] && { echo "$h ready at $got"; break; }
+              [ "$i" = 40 ] && { echo "$h never became ready"; exit 1; }
+              sleep 15
+            done
+            as_root "$h" "cat /var/lib/bqpcoin-evidence/REHEARSAL" >> rehearsals
+          done
+          sort -u rehearsals > one
+          [ "$(wc -l < one)" = 1 ] || { echo "the hosts are in different rehearsals ($(tr '\n' ' ' < one)): deploy with fresh=true"; exit 1; }
+          echo "REHEARSAL=$(cat one)" >> "$GITHUB_ENV"
+      - name: Roster
+        run: |
+          . ops/lib.sh
+          mkdir rec
+          python3 - "$COMMIT" > rec/roster.json <<'PY'
+          import json, subprocess, sys, os
+          cfg = json.load(open('testnet.json'))
+          hosts = {}
+          for h, v in cfg['hosts'].items():
+              name = 'bqpcoin-test-' + h.lower()
+              region = v['zone'].rsplit('-', 1)[0]
+              ip = subprocess.check_output(['gcloud', 'compute', 'addresses', 'describe', name, '--project',
+                                            os.environ['GCP_PROJECT'], '--region', region,
+                                            '--format=value(address)'], text=True).strip()
+              hosts[h] = {'address': ip}
+          print(json.dumps({'commit': sys.argv[1], 'network': cfg['network'], 'port': cfg['port'],
+                            'bin': '/opt/bqpcoin/bqpcoin', 'evidence_script': '/opt/bqpcoin/evidence.py',
+                            'datadir': '/var/lib/bqpcoin-test', 'evidence_dir': '/var/lib/bqpcoin-evidence',
+                            'hosts': hosts, 'node_ids': {}, 'wallets': {}}, indent=2))
+          PY
+          cat rec/roster.json
+          # One host per IPv4 /16 (the testnet's one outbound peer per
+          # network group); bootstrap reserves them so.
+          python3 -c 'import json,sys; a=[h["address"] for h in json.load(open(sys.argv[1]))["hosts"].values()]
+          n=[".".join(x.split(".")[:2]) for x in a]; sys.exit(0 if len(set(n)) == len(n) else "two hosts share a /16: %s" % a)' rec/roster.json
+          run_json "$COMMIT" "$REHEARSAL" all > rec/run.json
+          ops/record.sh rec "deploy/$COMMIT/$(run_dir deploy)" "deploy $COMMIT (rehearsal $REHEARSAL)"

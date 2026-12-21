@@ -1,0 +1,37 @@
+# The cost safeguard: every hour, deletes any testnet VM past its lease.
+# deploy gives the rehearsal VMs a lease of testnet.json's lease_hours (72)
+# and renews it on every deploy; qualify gives its VM 6 hours. A bqpcoin-*
+# VM without a valid lease is deleted lease_hours after it was created.
+# Only the testnet's own VMs (the five hosts and bqpcoin-qualify). It skips
+# the hour while another testnet run is active, and the other workflows'
+# guards won't start while it runs; each candidate is read again just
+# before deletion, and kept if its lease was renewed or it was replaced. A
+# rehearsal longer than 72 hours renews the lease with a deploy. Records
+# what it deleted on the evidence branch, and fails if a lookup or a
+# deletion fails (ops/safeguard.sh).
+name: safeguard
+on:
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+permissions:
+  actions: read
+  contents: write
+  id-token: write
+jobs:
+  safeguard:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      GCP_PROJECT: ${{ vars.GCP_PROJECT }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_SA }}
+      - uses: google-github-actions/setup-gcloud@v2
+      - name: Delete VMs past their lease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ops/safeguard-run.sh
