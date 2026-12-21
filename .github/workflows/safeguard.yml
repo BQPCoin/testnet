@@ -20,6 +20,18 @@ permissions:
   id-token: write
 jobs:
   safeguard:
+    # A scheduled run is skipped, not failed, until setup/bootstrap.sh has
+    # run and the variables it signs in with are set (the project, the
+    # provider and the service account: without GCP_SA the auth action
+    # would fall back to direct federation, which has no Compute rights).
+    # The schedule runs from the moment this file is on main. A manual
+    # dispatch always runs, so testing it before setup fails visibly rather
+    # than showing a skipped (green) job.
+    if: >-
+      github.event_name != 'schedule' ||
+      (vars.GCP_PROJECT != '' &&
+       vars.GCP_WIF_PROVIDER != '' &&
+       vars.GCP_SA != '')
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:

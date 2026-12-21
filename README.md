@@ -173,8 +173,11 @@ deletion fails, or a deleted VM is still there. Deletions confirmed before
 such a failure are still recorded, with a `status` file saying the run was
 partial.
 
-GitHub suspends scheduled workflows in a public repository after 60 days
-without activity; a push re-enables them.
+Until the repository variables it signs in with are set (`GCP_PROJECT`,
+`GCP_WIF_PROVIDER`, `GCP_SA`; setup, step 3), the scheduled run is skipped
+rather than failed. A manual dispatch always runs, and fails visibly before
+setup. GitHub suspends scheduled workflows in a
+public repository after 60 days without activity; a push re-enables them.
 
 ## Tests
 
