@@ -1,0 +1,6 @@
+build d119bb1f4ffdd550e7a107daecff241cc6601e52 rehearsal 50890641130
+bqpcoin-main
+  chain id:          b77f83e54cfa37c22ef429dac4e8048f
+  spendable schemes: ["SLH-DSA-SHAKE-192s", "LMS-SHAKE-192 + SLH-DSA-SHAKE-192s", "SLH-DSA-SHAKE-256s"]
+pipeline exit 0
+exit 0
