@@ -1,0 +1,7 @@
+build d119bb1f4ffdd550e7a107daecff241cc6601e52 rehearsal 50890641130
+50560e99aee2f6d20714d957d84bf168994e4c1a7794e61b1c1e1ef0a16aa441  /opt/bqpcoin/bqpcoin
+bqpcoin-testnet-1
+  chain id:          d00cc63c139e9c2e291553ad9f4af0f4
+NTPSynchronized=yes
+NODE=D passphrase set: yes
+exit 0
