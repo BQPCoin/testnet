@@ -17,6 +17,12 @@ seed_repo() { # DIR: a bare remote DIR.git and a checkout DIR with a README and 
     git -C "$1" -c user.name=t -c user.email=t@invalid commit -q -m init
     git -C "$1" push -q origin HEAD:main 2>/dev/null
 }
+# An isolated HOME with the developer's own identity, which the recorder
+# must leave as it was.
+export HOME="$tmp/home"
+mkdir -p "$HOME"
+git config --global user.name "Dev Eloper"
+git config --global user.email "dev@example.invalid"
 seed_repo "$tmp/work"
 cd "$tmp/work" || exit 1
 mkdir -p "$tmp/a" "$tmp/b"
@@ -48,4 +54,8 @@ if git ls-remote --exit-code "$tmp/hooked.git" refs/heads/evidence >/dev/null 2>
 else
     ok "no evidence branch was pushed"
 fi
+[ "$(git config --global user.name) <$(git config --global user.email)>" = "Dev Eloper <dev@example.invalid>" ] \
+    && ok "the developer's git identity is unchanged" \
+    || bad "the global identity is now: $(git config --global user.name) <$(git config --global user.email)>"
+contains "the records carry the recorder's identity" "$(git -C "$tmp/check2" log -1 --format='%an <%ae>')" "testnet ops"
 finish

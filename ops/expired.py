@@ -8,11 +8,14 @@ on standard input and prints "NAME ZONE" for each VM to delete:
 * a VM without a valid lease, created more than LEASE_HOURS hours ago (a VM
   made by hand or by an older deploy is still bounded).
 
-    expired.py [--now UNIX] [--lease-hours H] [--names A,B,...] < instances.json
+    expired.py [--now UNIX] [--lease-hours H] [--allow NAME@ZONE,...] < instances.json
 
-With --names, only VMs of those names are considered (the testnet's own:
-the safeguard passes the five hosts and bqpcoin-qualify). Each line also
-carries the VM's instance ID, which the safeguard re-checks before deleting.
+With --allow, only VMs whose name and zone are both one of those pairs are
+considered, before either expiry rule (the safeguard passes the testnet's
+own: the five hosts and bqpcoin-qualify, each in its configured zone).
+Compute Engine allows one name in several zones, so a name alone isn't
+enough. Each line also carries the VM's instance ID, which the safeguard
+re-checks before deleting.
 """
 import argparse
 import datetime
@@ -32,13 +35,13 @@ def due(vm, now, lease_hours):
     return created(vm['creationTimestamp']) + lease_hours * 3600 <= now
 
 
-def expired(instances, now, lease_hours, names=None):
+def expired(instances, now, lease_hours, allow=None):
     out = []
     for vm in instances:
         name = vm.get('name', '')
-        if not name.startswith('bqpcoin-') or (names is not None and name not in names):
-            continue
         zone = vm.get('zone', '').rsplit('/', 1)[-1]
+        if not name.startswith('bqpcoin-') or (allow is not None and (name, zone) not in allow):
+            continue
         if due(vm, now, lease_hours):
             out.append((name, zone, str(vm.get('id', ''))))
     return out
@@ -48,7 +51,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--now', type=int, default=None)
     ap.add_argument('--lease-hours', type=float, default=72)
-    ap.add_argument('--names', default=None)
+    ap.add_argument('--allow', default=None)
     ap.add_argument('--recheck', metavar='ID', default=None,
                     help='read one VM (gcloud describe --format json) and exit 0 only if it is still '
                          'that instance and still past its lease')
@@ -63,8 +66,8 @@ def main():
             print(f'{vm.get("name")}: lease renewed: kept')
             sys.exit(1)
         sys.exit(0)
-    names = set(a.names.split(',')) if a.names else None
-    for name, zone, ident in expired(json.load(sys.stdin), now, a.lease_hours, names):
+    allow = {tuple(p.split('@', 1)) for p in a.allow.split(',')} if a.allow else None
+    for name, zone, ident in expired(json.load(sys.stdin), now, a.lease_hours, allow):
         print(name, zone, ident)
 
 

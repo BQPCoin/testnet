@@ -31,7 +31,8 @@ operator, human or Claude, reads results.
 | `setup/wallet-create` | Creates the node's wallet and prints only its address; the seed stays on the VM |
 | `ops/guard.sh` | Fails a run if any other testnet run is active (exit 1) or the check can't be made (exit 2): one step at a time |
 | `ops/collect-check.sh` | `collect`'s precondition: every host on the commit, with the same valid rehearsal ID |
-| `ops/safeguard.sh` | The safeguard's work: the testnet's own VMs past their lease, each re-read before deletion |
+| `ops/safeguard.sh` | The safeguard's work: the testnet's own VMs (by name and zone) past their lease, each re-read before deletion |
+| `ops/safeguard-run.sh` | The safeguard's step: records what was deleted, also after a partial failure, then passes the failure on |
 | `ops/qualify-record.sh`, `ops/qualify-delete.sh` | `qualify`'s record and delete steps, which fail rather than hide a failure |
 | `ops/expired.py` | Which VMs are past their lease, for the safeguard |
 | `tests/` | The offline tests (`tests/run.sh`), run by CI with stubs in place of Google Cloud and GitHub |
@@ -156,17 +157,21 @@ seconds.
 * `qualify` gives its VM 6 hours.
 
 The `safeguard` workflow runs every hour, from GitHub's schedule. It
-deletes the testnet's own VMs (the five hosts and `bqpcoin-qualify`) that
-are past their lease, or, without a valid lease, more than 72 hours after
-they were created.
+deletes the testnet's own VMs that are past their lease, or, without a
+valid lease, more than 72 hours after they were created. The testnet's own
+means the five hosts and `bqpcoin-qualify`, each by name *and* its
+configured zone: Compute Engine allows one name in several zones, and a
+same-named VM elsewhere isn't the testnet's.
 * **Coordinated:** it skips the hour while another testnet run is active,
   and the other workflows won't start while it runs.
 * **Rechecked:** each candidate is read again just before deletion, and
   kept if its lease was renewed or it was replaced by a new instance
   meanwhile.
 
-It records what it deleted under `safeguard/`, and fails if a lookup or a
-deletion fails, or a deleted VM is still there.
+It records what it deleted under `safeguard/`. It fails if a lookup or a
+deletion fails, or a deleted VM is still there. Deletions confirmed before
+such a failure are still recorded, with a `status` file saying the run was
+partial.
 
 GitHub suspends scheduled workflows in a public repository after 60 days
 without activity; a push re-enables them.
@@ -175,7 +180,17 @@ without activity; a push re-enables them.
 
 `tests/run.sh` runs everything that can be checked without Google Cloud,
 with stubs in its place. CI runs it on every pull request, with actionlint
-and shellcheck. It covers:
+and shellcheck.
+
+The VM tests (`test_vm.sh`, and half of `test_vm_preflight.sh`) change
+the machine: they need root, and create and then remove a user `bqpcoin`,
+`/opt/bqpcoin`, two `/var/lib/bqpcoin-*` directories and
+`/etc/profile.d/bqpcoin.sh`. They run only with `BQPCOIN_VM_TEST=1` on a
+disposable machine; CI sets it on its fresh runners. Without it,
+`tests/run.sh` skips them. Even with it, they refuse to start if any of
+those paths already exists, so they only ever remove what they made.
+
+Run everything else locally with `tests/run.sh`. The suite covers:
 * `setup/bootstrap.sh`: distinct /16s, and a network with another ingress
   rule refused;
 * the VM, on a stand-in run as root: the boot script, the command
@@ -191,9 +206,15 @@ and shellcheck. It covers:
   each fail the step;
 * `collect`'s precondition: a missing rehearsal ID on the first, a later
   or every host, two rehearsals, another build, a malformed ID;
-* the safeguard: its lease rule, a lease renewed or a VM replaced between
-  listing and deletion (both kept), a busy testnet (skipped), a failed
-  check or listing (failed).
+* the safeguard:
+  * its lease rule;
+  * only the configured zone's VM of a name;
+  * a lease renewed or a VM replaced between listing and deletion (both kept);
+  * a busy testnet (skipped), a failed check or listing (failed);
+  * a partial run, which fails and still records the deletion it made;
+* the VM tests' own preflight, which refuses, without touching it, a path
+  that already exists (a sentinel file and a dangling symlink survive);
+* the recorder leaving the developer's git identity as it was.
 
 ## What it costs
 

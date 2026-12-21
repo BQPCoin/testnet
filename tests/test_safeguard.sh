@@ -34,8 +34,19 @@ contains "no lease, created 73 h ago: deleted" "$out" "bqpcoin-test-c asia-east1
 lacks "no lease, created 71 h ago: kept" "$out" "bqpcoin-test-d"
 lacks "an invalid lease falls back to the creation time (1 h ago): kept" "$out" "bqpcoin-qualify"
 lacks "a VM that isn't the testnet's: ignored" "$out" "unrelated-vm"
-out=$("$root/ops/expired.py" --now "$now" --lease-hours 72 --names bqpcoin-test-a,bqpcoin-test-c < "$tmp/vms.json")
-lacks "--names: a bqpcoin- VM outside the testnet's hosts is ignored" "$out" "bqpcoin-test-z"
+out=$("$root/ops/expired.py" --now "$now" --lease-hours 72 --allow bqpcoin-test-a@us-east1-b,bqpcoin-test-c@asia-east1-a < "$tmp/vms.json")
+lacks "--allow: a bqpcoin- VM outside the testnet's hosts is ignored" "$out" "bqpcoin-test-z"
+# Two VMs named A, in different zones, both long past any lease: only the
+# one in A's configured zone is the testnet's.
+{
+    echo "["
+    vmjson bqpcoin-test-a us-east1-b 1 $((now - 99 * 3600)); echo ","
+    vmjson bqpcoin-test-a us-west1-a 2 $((now - 99 * 3600))
+    echo "]"
+} > "$tmp/twins.json"
+out=$("$root/ops/expired.py" --now "$now" --lease-hours 72 --allow bqpcoin-test-a@us-east1-b < "$tmp/twins.json")
+contains "the configured zone's A: eligible" "$out" "bqpcoin-test-a us-east1-b 1"
+lacks "a same-named A in another zone: not eligible" "$out" "us-west1-a"
 
 # The workflow's script, with a stub gcloud whose answers change between
 # the listing and the re-read, to stand in for a deploy renewing a lease or
@@ -76,4 +87,31 @@ GUARD_EXIT=1 check "another testnet run active: skips the hour" sg
 [ ! -f "$tmp/state/deleted" ] && ok "  ...deleting nothing" || bad "  ...deleted while another run was active"
 GUARD_EXIT=2 refuses "the guard couldn't check: fails" sg
 setup; LIST_FAILS=1 refuses "a failed listing fails" sg
+# Through the workflow's script: A in another zone (us-west1-a; A is
+# configured in us-east1-b) is never deleted.
+setup
+echo "[$(vmjson bqpcoin-test-a us-west1-a 9 $((now - 99 * 3600)))]" > "$tmp/state/list.json"
+vmjson bqpcoin-test-a us-west1-a 9 $((now - 99 * 3600)) > "$tmp/state/bqpcoin-test-a.now"
+check "an A in another zone: the run succeeds" sg
+[ ! -f "$tmp/state/deleted" ] && ok "  ...deleting nothing" || bad "  ...it deleted a VM outside the testnet"
+
+# A partial run: A deleted and confirmed, then B's lookup fails. The job
+# fails, and A's deletion is still recorded, marked partial.
+setup
+expired_b=$(vmjson bqpcoin-test-b europe-west1-b 2 $((now - 100)) $((now - 1)))
+echo "[$expired_a, $expired_b]" > "$tmp/state/list.json"
+echo "$expired_a" > "$tmp/state/bqpcoin-test-a.now"
+touch "$tmp/state/bqpcoin-test-b.alive"   # no bqpcoin-test-b.now: its lookup fails
+cat > "$tmp/bin/record" <<STUB
+#!/bin/bash
+mkdir -p "$tmp/recorded" && cp -R "\$1/." "$tmp/recorded/" && echo "\$2" > "$tmp/recorded/.dest"
+STUB
+chmod +x "$tmp/bin/record"
+run_sg() { GCP_PROJECT=p GUARD="$tmp/bin/guard" RECORD="$tmp/bin/record" PATH="$tmp/bin:$PATH" \
+    GITHUB_RUN_NUMBER=3 GITHUB_RUN_ID=4 GITHUB_RUN_ATTEMPT=1 GITHUB_WORKFLOW=safeguard GITHUB_SHA=abc \
+    "$root/ops/safeguard-run.sh"; }
+refuses "a lookup failing after a deletion fails the job" run_sg
+contains "  ...and A's deletion is recorded" "$(cat "$tmp/recorded/deleted.txt" 2>/dev/null)" "deleted bqpcoin-test-a us-east1-b"
+contains "  ...marked partial" "$(cat "$tmp/recorded/status" 2>/dev/null)" "partial"
+lacks "  ...B isn't claimed deleted" "$(cat "$tmp/recorded/deleted.txt" 2>/dev/null)" "bqpcoin-test-b"
 finish

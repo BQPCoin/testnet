@@ -27,4 +27,7 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
+      # A fresh runner is disposable: the VM tests may change it.
       - run: tests/run.sh
+        env:
+          BQPCOIN_VM_TEST: "1"

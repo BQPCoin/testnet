@@ -2,13 +2,29 @@
 # On a stand-in VM (this machine, as root; CI uses sudo): node-startup.sh
 # with stub metadata and bucket, then everything an operator command goes
 # through: the base64 transport, run-step's refusals and redaction, and
-# wallet-create. The stub bqpcoin prints a synthetic seed marker. Creates
-# and removes the user bqpcoin, /opt/bqpcoin and /var/lib/bqpcoin-*.
+# wallet-create. The stub bqpcoin prints a synthetic seed marker.
+#
+# It changes the machine: it creates, then removes, the user bqpcoin and its
+# home, /opt/bqpcoin, /var/lib/bqpcoin-test, /var/lib/bqpcoin-evidence and
+# /etc/profile.d/bqpcoin.sh. So it runs only on a disposable machine
+# (BQPCOIN_VM_TEST=1, which CI sets), and refuses to start, touching
+# nothing, if any of those already exists (a symlink included): everything
+# it removes is then something it made.
 # shellcheck source=tests/lib.sh
 . "$(dirname "$0")/lib.sh"
 echo "VM: node-startup.sh, run-step, wallet-create"
+if [ "${BQPCOIN_VM_TEST:-}" != 1 ]; then
+    echo "  refused: this test changes the machine; run it on a disposable one with BQPCOIN_VM_TEST=1"
+    exit 1
+fi
 if [ "$(id -u)" != 0 ]; then exec sudo -E bash "$0" "$@"; fi
-if id bqpcoin >/dev/null 2>&1 || [ -e /opt/bqpcoin ]; then echo "  a bqpcoin user or /opt/bqpcoin exists here: not touching it"; exit 1; fi
+for p in /opt/bqpcoin /home/bqpcoin /var/lib/bqpcoin-test /var/lib/bqpcoin-evidence /etc/profile.d/bqpcoin.sh; do
+    if [ -e "$p" ] || [ -L "$p" ]; then
+        echo "  refused: $p exists; this test would change or remove it"
+        exit 1
+    fi
+done
+if id bqpcoin >/dev/null 2>&1; then echo "  refused: a user bqpcoin exists"; exit 1; fi
 cleanup_vm() {
     if [ "$fails" != 0 ]; then  # what the stand-in looked like, for a failure on another machine
         echo "  diagnostics:"; find /home/bqpcoin /etc/skel -maxdepth 1 -printf "%m %u %p\n" 2>&1 | sed 's/^/    | /'

@@ -34,12 +34,4 @@ jobs:
       - name: Delete VMs past their lease
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          . ops/lib.sh
-          ops/safeguard.sh > deleted.txt
-          if [ ! -s deleted.txt ]; then echo "nothing deleted"; exit 0; fi
-          cat deleted.txt
-          mkdir rec
-          cp deleted.txt rec/
-          run_json "" "" "$(cut -d' ' -f2 deleted.txt | tr '\n' ' ')" > rec/run.json
-          ops/record.sh rec "safeguard/$(run_dir expired)" "safeguard: deleted VMs past their lease"
+        run: ops/safeguard-run.sh

@@ -10,13 +10,12 @@
 # and it fails (every workflow names its records by run ID and attempt, so
 # this only happens on a mistake). Every failure is the script's: a commit
 # that fails (a hook, an empty change) or a push that can't be made fails
-# it, so a caller never takes a missing record for a recorded one.
+# it, so a caller never takes a missing record for a recorded one. It
+# changes no git configuration: its identity is given to its commit alone.
 set -euo pipefail
 src=$(realpath "$1") dest=$2 msg=$3
 work=$(mktemp -d)
 trap 'git worktree remove --force "$work/ev" 2>/dev/null || true; rm -rf "$work"' EXIT
-git config --global user.name "testnet ops"
-git config --global user.email "testnet-ops@users.noreply.github.com"
 for attempt in 1 2 3 4 5; do
     if git fetch -q origin evidence 2>/dev/null; then
         git worktree add -q --detach "$work/ev" FETCH_HEAD
@@ -37,7 +36,10 @@ for attempt in 1 2 3 4 5; do
     git -C "$work/ev" add -A
     # A new destination is always a change; a commit failing (or finding
     # nothing to commit) is an error, never "already recorded".
-    git -C "$work/ev" commit -q -m "$msg"
+    # The recorder's identity for this commit only: no git config is
+    # written, so a developer running the tests keeps theirs.
+    git -C "$work/ev" -c user.name="testnet ops" -c user.email="testnet-ops@users.noreply.github.com" \
+        commit -q -m "$msg"
     if git -C "$work/ev" push -q origin HEAD:refs/heads/evidence; then
         echo "recorded $dest on the evidence branch"
         exit 0
