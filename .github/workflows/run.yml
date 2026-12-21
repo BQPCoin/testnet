@@ -47,21 +47,8 @@ jobs:
         run: |
           [[ $LABEL =~ ^[A-Za-z0-9-]+$ ]] || { echo "label: letters, digits and dashes"; exit 1; }
           . ops/lib.sh
-          mkdir rec
-          printf '%s\n' "$COMMAND" > rec/command.sh
           status=0
-          for h in $(expand "$HOSTS"); do
-            echo "== $h"
-            # shellcheck disable=SC2016 # expands on the VM
-            as_root "$h" 'echo "build $(cat /opt/bqpcoin/READY) rehearsal $(cat /var/lib/bqpcoin-evidence/REHEARSAL 2>/dev/null)"' > "rec/$h.log"
-            set +e
-            on "$h" "$COMMAND" >> "rec/$h.log" 2>&1
-            code=$?
-            set -e
-            echo "exit $code" >> "rec/$h.log"
-            cat "rec/$h.log"
-            [ $code = 0 ] || status=1
-          done
+          ops/run-hosts.sh "$HOSTS" "$COMMAND" rec || status=$?
           run_json "" "" "$HOSTS" > rec/run.json
           ops/record.sh rec "runs/$(run_dir "$LABEL")" "run $LABEL on $HOSTS"
           exit $status
