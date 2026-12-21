@@ -1,0 +1,5 @@
+build d119bb1f4ffdd550e7a107daecff241cc6601e52 rehearsal 50890641130
+node id   bqp1b9230117d4054911a715108145ed2a7469b3306480b6f945d95c816f19ed8cfacf8fef5274e530f3d1e50410cbfa7289da0e7703a882e0abe1bb8622279fe20e4d90ebc0
+Back up the seed now: with the passphrase-protected wallet file lost, it is the only way to restore the wallet.
+{"address": "bqp1e706fd8b384ebaecd66df9fa7c4e5303a637bff6b129c5b02d19c4d84fff72eab3e46f3b8aea59e71351b9a9797b6db6daf634535f97f1f96e9d0c059fe9fbd8ad343ef3"}
+exit 0
