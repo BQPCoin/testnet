@@ -46,17 +46,25 @@ fi
 
 home=/home/bqpcoin
 if [ ! -s "$home/.passphrase" ]; then
-    (umask 077; head -c 32 /dev/urandom | base64 > "$home/.passphrase")
-    chown bqpcoin:bqpcoin "$home/.passphrase"
+    head -c 32 /dev/urandom | base64 > "$stage/passphrase"
+    install -m 600 -o bqpcoin -g bqpcoin "$stage/passphrase" "$home/.passphrase"
 fi
+# Mode and owner enforced on every boot, whatever made the file.
+chown bqpcoin:bqpcoin "$home/.passphrase"
+chmod 600 "$home/.passphrase"
 cat > "$home/.bqpcoin_env" <<ENV
 export NODE=$node
 export BQPCOIN_PASSPHRASE=\$(cat \$HOME/.passphrase)
 export PATH=/opt/bqpcoin:\$PATH
 ENV
 chown bqpcoin:bqpcoin "$home/.bqpcoin_env"
-# shellcheck disable=SC2016 # $HOME expands in the node's shell, not here
-grep -q bqpcoin_env "$home/.profile" 2>/dev/null || echo '. "$HOME/.bqpcoin_env"' >> "$home/.profile"
+chmod 600 "$home/.bqpcoin_env"
+# Loaded by every login shell of the node's user from /etc/profile, which
+# bash reads whatever the user's own dot files are (a ~/.bash_profile, which
+# some images' skeletons add, makes bash skip ~/.profile).
+# shellcheck disable=SC2016 # expands in the node's shell, not here
+printf '%s\n' 'if [ "$(id -un)" = bqpcoin ] && [ -r "$HOME/.bqpcoin_env" ]; then . "$HOME/.bqpcoin_env"; fi' \
+    > /etc/profile.d/bqpcoin.sh
 
 sed -n 's/^commit: *//p' /opt/bqpcoin/bqpcoin.buildinfo > /opt/bqpcoin/READY
 echo "node-startup: $node ready at $(cat /opt/bqpcoin/READY)"

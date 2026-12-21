@@ -9,7 +9,14 @@
 echo "VM: node-startup.sh, run-step, wallet-create"
 if [ "$(id -u)" != 0 ]; then exec sudo -E bash "$0" "$@"; fi
 if id bqpcoin >/dev/null 2>&1 || [ -e /opt/bqpcoin ]; then echo "  a bqpcoin user or /opt/bqpcoin exists here: not touching it"; exit 1; fi
-cleanup_vm() { userdel -r bqpcoin 2>/dev/null || true; rm -rf /opt/bqpcoin /var/lib/bqpcoin-test /var/lib/bqpcoin-evidence; rm -rf "$tmp"; }
+cleanup_vm() {
+    if [ "$fails" != 0 ]; then  # what the stand-in looked like, for a failure on another machine
+        echo "  diagnostics:"; find /home/bqpcoin /etc/skel -maxdepth 1 -printf "%m %u %p\n" 2>&1 | sed 's/^/    | /'
+        sudo -iu bqpcoin bash -c 'echo "shell $0, login $(shopt -q login_shell && echo yes), NODE=${NODE:-}"' 2>&1 | sed 's/^/    | /'
+    fi
+    userdel -r bqpcoin 2>/dev/null || true
+    rm -rf /opt/bqpcoin /var/lib/bqpcoin-test /var/lib/bqpcoin-evidence /etc/profile.d/bqpcoin.sh "$tmp"
+}
 trap cleanup_vm EXIT
 seed=SEEDMARKER0123456789abcdef
 mkdir -p "$tmp/bucket" "$tmp/bin"

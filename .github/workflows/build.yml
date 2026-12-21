@@ -52,7 +52,9 @@ jobs:
       - name: Stage
         run: |
           bins=(dist/bqpcoin-*-x86_64-linux)
-          [ ${#bins[@]} = 1 ] && [ -f "${bins[0]}" ] || { echo "expected one x86-64 binary in dist/"; exit 1; }
+          if [ ${#bins[@]} != 1 ] || [ ! -f "${bins[0]}" ]; then
+            echo "expected one x86-64 binary in dist/"; exit 1
+          fi
           name=$(basename "${bins[0]}")
           mkdir stage
           cp "dist/$name" stage/bqpcoin

@@ -71,7 +71,7 @@ jobs:
           for i in $(seq 270); do
             sleep 60
             if on Q 'test -f /var/lib/bqpcoin-evidence/qualify.exit' 2>/dev/null; then break; fi
-            [ $((i % 10)) = 0 ] && on Q 'tail -1 /var/lib/bqpcoin-evidence/qualify.txt' || true
+            if [ $((i % 10)) = 0 ]; then on Q 'tail -1 /var/lib/bqpcoin-evidence/qualify.txt' || true; fi
           done
           mkdir rec
           as_root Q "tar -C /var/lib/bqpcoin-evidence -cz qualify.json qualify.txt qualify.exit" | tar -xz -C rec
