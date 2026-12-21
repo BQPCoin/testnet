@@ -1,0 +1,10 @@
+{
+  "workflow": "qualify",
+  "run_id": "50851382116",
+  "run_attempt": "1",
+  "testnet_commit": "36bdc8730255d8601d0dae21b231f0189a1ee17f",
+  "build_commit": "bdf1f3f6b81a47307831ee3a483cedefd87f34cf",
+  "rehearsal": "",
+  "hosts": "Q",
+  "recorded_at": "2026-12-21T17:36:16Z"
+}

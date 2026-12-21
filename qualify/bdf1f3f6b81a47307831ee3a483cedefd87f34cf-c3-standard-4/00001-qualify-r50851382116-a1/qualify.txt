@@ -1,0 +1,38 @@
+qualify-block: measuring signature verification on this machine
+  verify one 256s: 2.02 ms
+  verify one 192s: 1.39 ms
+  verify one fallback: 1.41 ms
+  verify one one-time: 1.72 ms
+  block 256s: 560 × 256s
+  block 192s: 1026 × 192s
+  block fallback: 1023 × fallback
+  block one-time: 2048 × one-time
+  block worst-mix: 505 × 256s + 1543 × one-time
+qualify-block: making keys (4 one-time trees of 1024 leaves)
+qualify-block: funded 6705 inputs in block 1
+qualify-block: block 2 (256s): signing 560 inputs
+qualify-block: block 2 (256s): validating on all cores
+qualify-block: block 2 (256s): validating on one core
+qualify-block: block 3 (192s): signing 1026 inputs
+qualify-block: block 3 (192s): validating on all cores
+qualify-block: block 3 (192s): validating on one core
+qualify-block: block 4 (fallback): signing 1023 inputs
+qualify-block: block 4 (fallback): validating on all cores
+qualify-block: block 4 (fallback): validating on one core
+qualify-block: block 5 (one-time): signing 2048 inputs
+qualify-block: block 5 (one-time): validating on all cores
+qualify-block: block 5 (one-time): validating on one core
+qualify-block: block 6 (worst-mix): signing 2048 inputs
+qualify-block: block 6 (worst-mix): validating on all cores
+qualify-block: block 6 (worst-mix): validating on one core
+bqpcoin 0.1.0 (bdf1f3f6b81a47307831ee3a483cedefd87f34cf), 4 core(s), 2366 s in all
+
+| Block | Inputs | Transactions | Bytes | Validate, 4 cores | Validate, 1 core | of which PoW | Open (not timed) |
+|---|---|---|---|---|---|---|---|
+| 256s | 560 × 256s | 9 | 16761873 | 0.95 s | 1.56 s | 234 ms | 2 ms |
+| 192s | 1026 × 192s | 17 | 16772835 | 1.09 s | 1.87 s | 227 ms | 2 ms |
+| fallback | 1023 × fallback | 16 | 16773773 | 1.09 s | 1.85 s | 226 ms | 2 ms |
+| one-time | 2048 × one-time | 32 | 2196535 | 1.90 s | 3.68 s | 227 ms | 1 ms |
+| worst-mix | 505 × 256s + 1543 × one-time | 33 | 16770484 | 2.23 s | 4.01 s | 226 ms | 2 ms |
+
+PASS: every full block validated within 60 s on one core.
