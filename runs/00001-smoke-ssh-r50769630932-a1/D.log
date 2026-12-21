@@ -1,0 +1,16 @@
+build bdf1f3f6b81a47307831ee3a483cedefd87f34cf rehearsal 50768994243
+Uploading public SSH key to OS Login for certificate signing.
+Using private SSH key [/home/runner/.ssh/google_compute_engine] and certificate [/home/runner/.ssh/google_compute_engine_cert/bqpcoin-testnet_australia-southeast1-a_893907762495704800-cert.pub] to log in.
+WARNING: 
+
+To increase the performance of the tunnel, consider installing NumPy. For instructions,
+please see https://cloud.google.com/iap/docs/using-tcp-forwarding#increasing_the_tcp_upload_bandwidth
+
+user=bqpcoin node=D pass_len=44
+build=bdf1f3f6b81a47307831ee3a483cedefd87f34cf rehearsal=50768994243
+sha256=82cdc1fd00ffbdf7
+bqpcoin-testnet-1
+  chain id:          d00cc63c139e9c2e291553ad9f4af0f4
+seed: [redacted]
+Deleted temporary OS Login SSH certificate [/home/runner/.ssh/google_compute_engine_cert/bqpcoin-testnet_australia-southeast1-a_893907762495704800-cert.pub].
+exit 0

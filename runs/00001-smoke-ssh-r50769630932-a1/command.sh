@@ -1,0 +1,1 @@
+echo "user=$(whoami) node=$NODE pass_len=${#BQPCOIN_PASSPHRASE}"; echo "build=$(cat /opt/bqpcoin/READY) rehearsal=$(cat /var/lib/bqpcoin-evidence/REHEARSAL)"; echo "sha256=$(sha256sum /opt/bqpcoin/bqpcoin | cut -c1-16)"; bqpcoin params | sed -n "/^bqpcoin-testnet-1/,/default port/p" | head -2; echo "seed: 0123456789abcdef0123"
