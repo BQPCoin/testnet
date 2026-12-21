@@ -1,0 +1,10 @@
+build bdf1f3f6b81a47307831ee3a483cedefd87f34cf rehearsal 50859995697
+node C
+bqpcoin-main
+  chain id:          b77f83e54cfa37c22ef429dac4e8048f
+  spendable schemes: ["SLH-DSA-SHAKE-192s", "LMS-SHAKE-192 + SLH-DSA-SHAKE-192s", "SLH-DSA-SHAKE-256s"]
+
+thread 'main' (2017) panicked at /rustc/2d8144b7880597b6e6d3dfd63a9a9efae3f533d3/library/std/src/io/stdio.rs:1166:9:
+failed printing to stdout: Broken pipe (os error 32)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+exit 0
