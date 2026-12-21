@@ -1,0 +1,3 @@
+build bdf1f3f6b81a47307831ee3a483cedefd87f34cf rehearsal 50859995697
+run-step: refused (prints or takes the wallet seed: use wallet-create): 'wallet seed'
+exit 2
