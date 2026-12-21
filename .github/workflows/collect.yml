@@ -1,0 +1,72 @@
+# Copies every host's evidence directory (/var/lib/bqpcoin-evidence: the
+# evidence.py captures, tips, checkpoints, node logs) to the evidence branch
+# under evidence/LABEL/, all hosts' files side by side. With report_args, it
+# then runs the installed build's evidence.py report there (e.g. the plan's
+# final `--hosted` command, without `python3 evidence.py report`) and
+# records report.md; the run fails if the report does.
+name: collect
+on:
+  workflow_dispatch:
+    inputs:
+      hosts:
+        description: Hosts, e.g. all, or A,B,C,D
+        required: true
+        default: all
+      label:
+        description: A short name for the record (letters, digits, dashes)
+        required: true
+      report_args:
+        description: Arguments for evidence.py report, run in the collected files (empty for none)
+        required: false
+        default: ""
+permissions:
+  contents: write
+  id-token: write
+concurrency:
+  group: testnet
+  cancel-in-progress: false
+jobs:
+  collect:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      HOSTS: ${{ inputs.hosts }}
+      LABEL: ${{ inputs.label }}
+      REPORT_ARGS: ${{ inputs.report_args }}
+      GCP_PROJECT: ${{ vars.GCP_PROJECT }}
+      GCP_BUCKET: ${{ vars.GCP_BUCKET }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_SA }}
+      - uses: google-github-actions/setup-gcloud@v2
+      - name: Collect
+        run: |
+          [[ $LABEL =~ ^[A-Za-z0-9-]+$ ]] || { echo "label: letters, digits and dashes"; exit 1; }
+          . ops/lib.sh
+          mkdir rec
+          for h in $(expand "$HOSTS"); do
+            as_root "$h" "tar -C /var/lib/bqpcoin-evidence -cz ." > "$h.tgz"
+            tar -xzf "$h.tgz" -C rec
+            commit=$(as_root "$h" "cat /opt/bqpcoin/READY")
+            echo "$h: $(tar -tzf "$h.tgz" | wc -l) files, build $commit"
+          done
+          echo "$commit" > rec/build-commit
+      - name: Report
+        if: inputs.report_args != ''
+        run: |
+          commit=$(cat rec/build-commit)
+          gcloud storage cp "$GCP_BUCKET/builds/$commit/evidence.py" evidence.py
+          set +e
+          (cd rec && bash -c "python3 -I ../evidence.py report $REPORT_ARGS" > report.out 2>&1)
+          echo $? > rec/report.exit
+          set -e
+          cat rec/report.out
+      - name: Record
+        run: |
+          ops/record.sh rec "evidence/$LABEL" "collect $LABEL from $HOSTS"
+          if [ -f rec/report.exit ] && [ "$(cat rec/report.exit)" != 0 ]; then
+            echo "the report failed (exit $(cat rec/report.exit))"; exit 1
+          fi

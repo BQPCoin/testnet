@@ -1,0 +1,89 @@
+# The launch-hardware gate (docs/MAINNET.md, "Block capacity"; docs/LAUNCH.md
+# step 3): a VM of the launch reference machine type runs
+# `bqpcoin qualify-block --json` on a staged build, about half an hour on
+# four cores. Its table, JSON and the machine's CPU details are recorded
+# under qualify/; the VM is deleted at the end, whatever happened. The run
+# fails unless the verdict is PASS.
+name: qualify
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: The staged build's commit (run build first)
+        required: true
+      machine_type:
+        description: Machine type (empty for testnet.json's qualify.machine_type)
+        required: false
+        default: ""
+permissions:
+  contents: write
+  id-token: write
+concurrency:
+  group: qualify
+  cancel-in-progress: false
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    env:
+      COMMIT: ${{ inputs.commit }}
+      MACHINE: ${{ inputs.machine_type }}
+      GCP_PROJECT: ${{ vars.GCP_PROJECT }}
+      GCP_BUCKET: ${{ vars.GCP_BUCKET }}
+      NODE_SA: testnet-node@${{ vars.GCP_PROJECT }}.iam.gserviceaccount.com
+    steps:
+      - uses: actions/checkout@v5
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_SA }}
+      - uses: google-github-actions/setup-gcloud@v2
+      - name: Create the VM
+        run: |
+          [[ $COMMIT =~ ^[0-9a-f]{40}$ ]] || { echo "commit must be a full 40-hex SHA"; exit 1; }
+          . ops/lib.sh
+          machine=${MACHINE:-$(cfg "['qualify']['machine_type']")}
+          [[ $machine =~ ^[a-z0-9-]+$ ]] || { echo "machine_type: a GCE machine type"; exit 1; }
+          echo "MACHINE=$machine" >> "$GITHUB_ENV"
+          gcloud storage ls "$GCP_BUCKET/builds/$COMMIT/bqpcoin" >/dev/null || { echo "no staged build for $COMMIT: run build first"; exit 1; }
+          gcloud compute instances create bqpcoin-qualify --project "$GCP_PROJECT" --zone "$(zone Q)" \
+            --machine-type "$machine" --boot-disk-size 30GB \
+            --image-family "$(cfg "['image_family']")" --image-project "$(cfg "['image_project']")" \
+            --tags bqpcoin-test --shielded-secure-boot \
+            --service-account "$NODE_SA" --scopes https://www.googleapis.com/auth/devstorage.read_only \
+            --metadata "node=Q,build=$GCP_BUCKET/builds/$COMMIT" \
+            --metadata-from-file startup-script=setup/node-startup.sh
+          for i in $(seq 40); do
+            got=$(as_root Q "cat /opt/bqpcoin/READY 2>/dev/null" 2>/dev/null || true)
+            [ "$got" = "$COMMIT" ] && break
+            [ "$i" = 40 ] && { echo "the VM never became ready"; exit 1; }
+            sleep 15
+          done
+      - name: qualify-block
+        run: |
+          . ops/lib.sh
+          on Q 'cd /var/lib/bqpcoin-evidence && nohup bash -c "bqpcoin qualify-block --json qualify.json > qualify.txt 2>&1; echo \$? > qualify.exit" > /dev/null 2>&1 &'
+          for i in $(seq 270); do
+            sleep 60
+            if on Q 'test -f /var/lib/bqpcoin-evidence/qualify.exit' 2>/dev/null; then break; fi
+            [ $((i % 10)) = 0 ] && on Q 'tail -1 /var/lib/bqpcoin-evidence/qualify.txt' || true
+          done
+          mkdir rec
+          as_root Q "tar -C /var/lib/bqpcoin-evidence -cz qualify.json qualify.txt qualify.exit" | tar -xz -C rec
+          as_root Q "lscpu; echo; nproc; free -m" > rec/machine.txt
+          echo "$MACHINE" > rec/machine-type
+          cat rec/qualify.txt
+      - name: Record
+        if: always()
+        run: |
+          [ -d rec ] && ops/record.sh rec "qualify/$COMMIT-$MACHINE" "qualify-block $COMMIT on $MACHINE" || true
+      - name: Delete the VM
+        if: always()
+        run: |
+          . ops/lib.sh
+          gcloud compute instances delete bqpcoin-qualify --project "$GCP_PROJECT" --zone "$(zone Q)" --quiet || true
+      - name: Verdict
+        run: |
+          code=$(cat rec/qualify.exit)
+          echo "qualify-block exited $code (0 PASS, 1 FAIL, 3 no verdict)"
+          [ "$code" = 0 ]

@@ -1,0 +1,87 @@
+# Creates (or updates) the five VMs of testnet.json on a staged build, waits
+# until each has installed it, and records the hosts' addresses as a
+# roster for scripts/hosted_plan.py. Updating restarts nothing: stop the
+# nodes first (run.yml) if they run an older build.
+name: deploy
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: The staged build's commit (run build first)
+        required: true
+permissions:
+  contents: write
+  id-token: write
+concurrency:
+  group: testnet
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      COMMIT: ${{ inputs.commit }}
+      GCP_PROJECT: ${{ vars.GCP_PROJECT }}
+      GCP_BUCKET: ${{ vars.GCP_BUCKET }}
+      NODE_SA: testnet-node@${{ vars.GCP_PROJECT }}.iam.gserviceaccount.com
+    steps:
+      - uses: actions/checkout@v5
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_SA }}
+      - uses: google-github-actions/setup-gcloud@v2
+      - name: Create or update the VMs
+        run: |
+          [[ $COMMIT =~ ^[0-9a-f]{40}$ ]] || { echo "commit must be a full 40-hex SHA"; exit 1; }
+          gcloud storage ls "$GCP_BUCKET/builds/$COMMIT/bqpcoin" >/dev/null || { echo "no staged build for $COMMIT: run build first"; exit 1; }
+          . ops/lib.sh
+          for h in $(hosts); do
+            name=$(vm "$h") z=$(zone "$h")
+            if gcloud compute instances describe "$name" --project "$GCP_PROJECT" --zone "$z" >/dev/null 2>&1; then
+              gcloud compute instances add-metadata "$name" --project "$GCP_PROJECT" --zone "$z" \
+                --metadata "build=$GCP_BUCKET/builds/$COMMIT" --metadata-from-file startup-script=setup/node-startup.sh
+              as_root "$h" "google_metadata_script_runner startup"
+            else
+              gcloud compute instances create "$name" --project "$GCP_PROJECT" --zone "$z" \
+                --machine-type "$(cfg "['machine_type']")" --boot-disk-size "$(cfg "['disk_gb']")GB" \
+                --image-family "$(cfg "['image_family']")" --image-project "$(cfg "['image_project']")" \
+                --address "$name" --tags bqpcoin-test --shielded-secure-boot \
+                --service-account "$NODE_SA" --scopes https://www.googleapis.com/auth/devstorage.read_only \
+                --metadata "node=$h,build=$GCP_BUCKET/builds/$COMMIT" \
+                --metadata-from-file startup-script=setup/node-startup.sh
+            fi
+          done
+      - name: Wait until every VM has installed the build
+        run: |
+          . ops/lib.sh
+          for h in $(hosts); do
+            for i in $(seq 40); do
+              got=$(as_root "$h" "cat /opt/bqpcoin/READY 2>/dev/null" 2>/dev/null || true)
+              [ "$got" = "$COMMIT" ] && { echo "$h ready at $got"; break; }
+              [ "$i" = 40 ] && { echo "$h never became ready"; exit 1; }
+              sleep 15
+            done
+          done
+      - name: Roster
+        run: |
+          . ops/lib.sh
+          mkdir rec
+          python3 - "$COMMIT" > rec/roster.json <<'PY'
+          import json, subprocess, sys, os
+          cfg = json.load(open('testnet.json'))
+          hosts = {}
+          for h, v in cfg['hosts'].items():
+              name = 'bqpcoin-test-' + h.lower()
+              region = v['zone'].rsplit('-', 1)[0]
+              ip = subprocess.check_output(['gcloud', 'compute', 'addresses', 'describe', name, '--project',
+                                            os.environ['GCP_PROJECT'], '--region', region,
+                                            '--format=value(address)'], text=True).strip()
+              hosts[h] = {'address': ip}
+          print(json.dumps({'commit': sys.argv[1], 'network': cfg['network'], 'port': cfg['port'],
+                            'bin': '/opt/bqpcoin/bqpcoin', 'evidence_script': '/opt/bqpcoin/evidence.py',
+                            'datadir': '/var/lib/bqpcoin-test', 'evidence_dir': '/var/lib/bqpcoin-evidence',
+                            'hosts': hosts, 'node_ids': {}, 'wallets': {}}, indent=2))
+          PY
+          cat rec/roster.json
+          ops/record.sh rec "deploy/$COMMIT" "deploy $COMMIT"

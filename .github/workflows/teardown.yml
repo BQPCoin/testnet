@@ -1,0 +1,41 @@
+# Deletes every testnet VM (and a leftover qualification VM). Keeps the
+# static addresses, bucket, firewall rules and identity setup, which
+# setup/bootstrap.sh made; README.md says how to remove those.
+name: teardown
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: Type "delete the testnet"
+        required: true
+permissions:
+  contents: read
+  id-token: write
+concurrency:
+  group: testnet
+  cancel-in-progress: false
+jobs:
+  teardown:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      CONFIRM: ${{ inputs.confirm }}
+      GCP_PROJECT: ${{ vars.GCP_PROJECT }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Confirm
+        run: '[ "$CONFIRM" = "delete the testnet" ] || { echo "not confirmed"; exit 1; }'
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_SA }}
+      - uses: google-github-actions/setup-gcloud@v2
+      - name: Delete the VMs
+        run: |
+          . ops/lib.sh
+          for h in $(hosts) Q; do
+            name=$(vmname "$h")
+            if gcloud compute instances describe "$name" --project "$GCP_PROJECT" --zone "$(zone "$h")" >/dev/null 2>&1; then
+              gcloud compute instances delete "$name" --project "$GCP_PROJECT" --zone "$(zone "$h")" --quiet
+            fi
+          done
