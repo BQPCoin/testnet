@@ -1,0 +1,28 @@
+Generating public/private rsa key pair.
+Your identification has been saved in /home/runner/.ssh/google_compute_engine
+Your public key has been saved in /home/runner/.ssh/google_compute_engine.pub
+The key fingerprint is:
+SHA256:isQZIagTAHOIyjdAS9dvL9sw7rMMYbHM3jJgyVJQc4M runner@runnervmdxvd2
+The key's randomart image is:
++---[RSA 3072]----+
+|O*+++o           |
+|*++Eoo.          |
+|+o.....          |
+|+.o++ooo         |
+| o.==*. S        |
+|  o.+.o= .       |
+|    .=o.*        |
+|      =+ .       |
+|      .+o        |
++----[SHA256]-----+
+build bdf1f3f6b81a47307831ee3a483cedefd87f34cf rehearsal 50768994243
+Uploading public SSH key to OS Login for certificate signing.
+Using private SSH key [/home/runner/.ssh/google_compute_engine] and certificate [/home/runner/.ssh/google_compute_engine_cert/bqpcoin-testnet_us-east1-b_322345978739118385-cert.pub] to log in.
+WARNING: 
+
+To increase the performance of the tunnel, consider installing NumPy. For instructions,
+please see https://cloud.google.com/iap/docs/using-tcp-forwarding#increasing_the_tcp_upload_bandwidth
+
+run-step: refused (prints a seed): 'keygen'
+Deleted temporary OS Login SSH certificate [/home/runner/.ssh/google_compute_engine_cert/bqpcoin-testnet_us-east1-b_322345978739118385-cert.pub].
+exit 2
