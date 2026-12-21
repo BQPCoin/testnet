@@ -1,0 +1,17 @@
+build d119bb1f4ffdd550e7a107daecff241cc6601e52 rehearsal 50890641130
+50560e99aee2f6d20714d957d84bf168994e4c1a7794e61b1c1e1ef0a16aa441  /opt/bqpcoin/bqpcoin
+bqpcoin-testnet-1
+  chain id:          d00cc63c139e9c2e291553ad9f4af0f4
+  spendable schemes: ["SLH-DSA-SHAKE-192s", "LMS-SHAKE-192 + SLH-DSA-SHAKE-192s", "SLH-DSA-SHAKE-256s"]
+  max block size:    16 MiB, at most 2048 signatures
+  block spacing:     600 s, ASERT at every block, half-life 12 h, anchored at block 1
+  PoW:               8 MiB scratchpad, 262146 sequential SHAKE256 calls
+  launch difficulty: ~4096 PoW evaluations per block (floor ~16)
+  subsidy:           50 BQP, halving every 210000
+  default port:      19333 (RPC 19334)
+  default seeds:     0
+  genesis:           fixed
+NTPSynchronized=yes
+NODE=S passphrase set: yes
+watcher running
+exit 0
