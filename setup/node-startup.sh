@@ -3,6 +3,11 @@
 # and again on each deploy. Idempotent. Instance metadata:
 #   node   the host's letter (S, A, B, C, D; Q for the qualification VM)
 #   build  gs://BUCKET/builds/COMMIT: the binary and scripts to install
+#   run-step, wallet-create  this repository's setup/ scripts of the same
+#          names, installed beside it (the operator's command guard, and
+#          wallet creation that keeps the seed on the VM)
+#   rehearsal  the rehearsal this VM's node belongs to (the deploy run that
+#          started it), written to the evidence directory as REHEARSAL
 #
 # Creates the node's user `bqpcoin`, its data and evidence directories, and
 # installs the build under /opt/bqpcoin after checking the binary's SHA-256
@@ -29,6 +34,15 @@ fi
 install -d -m 755 /opt/bqpcoin
 install -m 755 "$stage/bqpcoin" /opt/bqpcoin/bqpcoin
 install -m 644 "$stage/evidence.py" "$stage/hosted_plan.py" "$stage/bqpcoin.buildinfo" "$stage/bqpcoin.sha256" /opt/bqpcoin/
+for tool in run-step wallet-create; do
+    md "$tool" > "$stage/$tool"
+    install -m 755 "$stage/$tool" "/opt/bqpcoin/$tool"
+done
+rehearsal=$(md rehearsal || true)
+if [ -n "$rehearsal" ]; then
+    echo "$rehearsal" > /var/lib/bqpcoin-evidence/REHEARSAL
+    chown bqpcoin:bqpcoin /var/lib/bqpcoin-evidence/REHEARSAL
+fi
 
 home=/home/bqpcoin
 if [ ! -s "$home/.passphrase" ]; then

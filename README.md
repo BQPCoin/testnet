@@ -1,10 +1,12 @@
 # BQPCoin testnet operations
 
 The hosted testnet for [BQPCoin/BQPCoin](https://github.com/BQPCoin/BQPCoin),
-on Google Cloud, run entirely from GitHub Actions. It hosts two of the
+on Google Cloud, run entirely from GitHub Actions. It serves two of the
 mainnet launch gates (BQPCoin's docs/LAUNCH.md):
 
-* **The hosted testnet rehearsal**: five nodes (S, A, B, C, D) on the public
+* **An engineering rehearsal for the hosted testnet gate** (not the gate
+  itself, which needs independent operators; see the last section): five
+  nodes (S, A, B, C, D) on the public
   testnet (`--network test`, its real PoW), one VM per region, run through
   the runbook of BQPCoin's docs/ARCHITECTURE.md §5c, with the commands
   `scripts/hosted_plan.py` writes and the strict `evidence.py report
@@ -24,7 +26,10 @@ operator, human or Claude, reads results.
 |---|---|
 | `testnet.json` | The hosts and their zones, the machine types, image, Rust toolchain |
 | `setup/bootstrap.sh` | The one-time project setup (run by the project's owner) |
-| `setup/node-startup.sh` | Each VM's boot script: the node user, the build installed after its SHA-256 is checked |
+| `setup/node-startup.sh` | Each VM's boot script: the node user, the build installed after its SHA-256 is checked, the guard and wallet helper, the rehearsal ID |
+| `setup/run-step` | On each VM, every operator command goes through it: it refuses commands that print secrets and redacts secrets from output before it leaves the VM |
+| `setup/wallet-create` | Creates the node's wallet and prints only its address; the seed stays on the VM |
+| `ops/guard.sh` | Fails a run if any other testnet run is active: one step at a time |
 | `ops/lib.sh` | Helpers: hosts, zones, SSH through IAP as the node's user or root |
 | `ops/record.sh` | Commits a run's output to the `evidence` branch |
 | `.github/workflows/build.yml` | A BQPCoin commit built reproducibly (twice, compared), optionally checked against the draft release's SHA-256, and staged in the bucket |
@@ -34,8 +39,12 @@ operator, human or Claude, reads results.
 | `.github/workflows/qualify.yml` | `qualify-block` on a fresh VM of the reference machine type, recorded; the VM deleted afterwards |
 | `.github/workflows/teardown.yml` | Every VM deleted |
 
-The testnet workflows share one concurrency group, so runs happen one at a
-time, in the order they were started.
+**One step at a time.** Every workflow starts with `ops/guard.sh`, which
+fails the run if any other testnet run (of any of these workflows) is
+queued or in progress. Start each step after the previous one has
+finished. Overlapping steps then fail loudly instead of running out of
+order. GitHub's own concurrency groups aren't used: they keep only one
+pending run and cancel the rest, which could drop or reorder steps.
 
 ## One-time setup (the project's owner)
 
@@ -54,8 +63,8 @@ time, in the order they were started.
    * `testnet-ops`, the account the workflows act as: Compute instance admin, OS admin login, IAP tunnel access, acting as `testnet-node`, objects in the bucket;
    * `testnet-node`, the account the VMs run as: reading the bucket, nothing else;
    * the bucket `gs://PROJECT_ID-testnet`, private;
-   * five static addresses;
-   * two firewall rules: TCP 19333 from anywhere, SSH from IAP's range only;
+   * five static addresses, each in a different IPv4 /16 (the testnet allows one outbound peer per network group), re-reserved on a collision;
+   * a dedicated network, `bqpcoin-testnet`, with a subnet per region and only two ingress rules: TCP 19333 from anywhere, and SSH from IAP's range only. (Not the default network, whose `default-allow-ssh` rule admits SSH from anywhere.)
    * project-wide OS Login;
    * the workload identity pool `github` with provider `bqpcoin-testnet`, which accepts only this repository's ID, its owner's ID and `refs/heads/main`.
 
@@ -71,42 +80,59 @@ candidate commit, docs/LAUNCH.md):
 
 1. `build` with `commit=C` and `expect_sha256` from C's draft release's
    SHA256SUMS. The hosts then run byte for byte the release's binary.
-2. `deploy` with `commit=C`. The roster is recorded under
-   `deploy/C/roster.json`.
+2. `deploy` with `commit=C` and `fresh=true`. That starts a new rehearsal:
+   * it stops any node, and deletes each host's chain, wallet and evidence;
+   * every VM gets the deploy's run ID as its rehearsal ID.
+
+   The roster is recorded under `deploy/C/…/roster.json`. Without
+   `fresh`, a deploy keeps the VMs' rehearsal and refuses to change the
+   build under a running node.
 3. Generate the plan from the roster: `scripts/hosted_plan.py roster.json`
    in BQPCoin. Then follow it step by step with `run`:
    * `hosts`: the host or hosts the plan names;
    * `command`: its commands;
    * `label`: the step.
 
-   After step 1 of the plan, add the node IDs and wallet addresses (from
-   the recorded output) to the roster, and generate the plan again.
-4. `collect` with the plan's seed-loss report (step 7), and at the end with
-   its final report:
+   Where the plan says `wallet create`, run `wallet-create` with the same
+   arguments: it prints only the address. `run-step` refuses `wallet
+   create`, `wallet seed`, `keygen` and the RPC methods that return
+   secrets, and redacts any secret from every output before it leaves the
+   VM. After step 1 of the plan, add the node IDs and wallet addresses
+   (from the recorded output) to the roster, and generate the plan again.
+4. `collect` with `commit=C`: once with the plan's seed-loss report
+   (step 7), and at the end with its final report. Every host must run C
+   and belong to one rehearsal, or nothing is collected. Each collection
+   is a new directory, so files from an earlier one never mix in. The
+   final report's arguments:
 
    ```
    report_args: A.json B.json C.json D.json --tips *.tips.jsonl --checkpoints *.checkpoints.jsonl --expect C=500000000 --expect-commit C --expect-same partition-cd=rejoin --late-joiner D --hosted --out report.md
    ```
 
-   It must pass. `evidence/LABEL/report.md` is the evidence for the
+   It must pass. Its record (`evidence/…-LABEL-r…/report.md`, with
+   `run.json` naming C, the rehearsal and the run) is the evidence for the
    release sign-off.
 5. `teardown`.
 
 The reference-hardware gate is one run: `build`, then `qualify` with
-`commit=C`. The result is recorded under `qualify/`; the run fails unless
-the verdict is `PASS`.
+`commit=C`. The result is recorded under `qualify/`. The VM is deleted
+whatever happens, and its deletion checked. The run fails unless the
+results were recorded, the VM is gone and the verdict is `PASS`.
 
 ### Reading results
 
-Everything lands on the `evidence` branch:
+Everything lands on the `evidence` branch. Records are never replaced:
+each is a directory named by run number, label, run ID and attempt
+(`NNNNN-LABEL-rRUN-aATTEMPT`), with a `run.json` saying what produced it.
+Writing an existing directory fails.
 
 | Path | What |
 |---|---|
-| `builds/COMMIT/` | The build's `.sha256` and `.buildinfo` |
-| `deploy/COMMIT/roster.json` | The hosts' addresses, for `hosted_plan.py` |
-| `runs/NNNNN-LABEL/` | The command, and each host's output with its exit status |
-| `evidence/LABEL/` | Every host's evidence files, and `report.md` |
-| `qualify/COMMIT-MACHINE/` | `qualify.txt`, `qualify.json`, the exit status and the machine's CPU details |
+| `builds/COMMIT/…/` | The build's `.sha256` and `.buildinfo` |
+| `deploy/COMMIT/…/roster.json` | The hosts' addresses, for `hosted_plan.py` |
+| `runs/…/` | The command, and each host's build, rehearsal, output and exit status |
+| `evidence/…/` | Every host's evidence files, and `report.md` |
+| `qualify/COMMIT-MACHINE/…/` | `qualify.txt`, `qualify.json`, the exit status and the machine's CPU details |
 
 ```bash
 git fetch origin evidence && git log --oneline FETCH_HEAD | head
@@ -129,11 +155,17 @@ static addresses, which cost a little while reserved, stay until removed
 * **What the workflows can do:** manage VMs in this one project, SSH to
   them through IAP, and use the bucket. They can't change IAM, networks or
   firewall rules.
-* **The VMs' exposure:** port 19333 is open to the internet, as on any
-  public testnet node. SSH is reachable only through IAP, and the RPC
-  listens on loopback.
-* **Wallet passphrases** are random, one per VM, made at first boot, and
-  never leave it (mode 0600 in the node user's home).
+* **The VMs' exposure:** on their own network, port 19333 is open to the
+  internet, as on any public testnet node. SSH is reachable only through
+  IAP, and the RPC listens on loopback.
+* **Secrets stay on the VMs.** Wallet passphrases are random, one per VM,
+  made at first boot. Wallet seeds are kept by `wallet-create`. Both are in
+  mode-0600 files in the node user's home. Every operator command runs
+  through `run-step`:
+  * commands that would print a secret are refused;
+  * the values of seed, preimage and passphrase fields, and the VM's own
+    passphrase and seed, are redacted before any output reaches GitHub's
+    logs or the `evidence` branch.
 * **This repository is public**, and so is the `evidence` branch:
   addresses, node IDs, logs and reports. Nothing secret is recorded.
 
@@ -144,19 +176,20 @@ delete the project, or delete its pieces:
 
 ```bash
 gcloud compute addresses delete bqpcoin-test-s --region us-central1   # and the other four
-gcloud compute firewall-rules delete bqpcoin-test-p2p bqpcoin-test-iap-ssh
+gcloud compute firewall-rules delete bqpcoin-testnet-p2p bqpcoin-testnet-iap-ssh
+gcloud compute networks subnets delete bqpcoin-testnet-us-central1 --region us-central1   # and the other regions'
+gcloud compute networks delete bqpcoin-testnet
 gcloud storage rm -r gs://PROJECT_ID-testnet
 gcloud iam workload-identity-pools delete github --location global
 gcloud iam service-accounts delete testnet-ops@PROJECT_ID.iam.gserviceaccount.com
 gcloud iam service-accounts delete testnet-node@PROJECT_ID.iam.gserviceaccount.com
 ```
 
-## A note on "independently run"
+## What this rehearsal is, and isn't
 
-BQPCoin's launch runbook asks for the rehearsal on five *independently run*
-hosts. Five VMs in five regions, run from one project by one operator,
-test the software, the runbook and the evidence chain across real
-networks. They don't establish independence between operators. Either the
-gate is worded to match (distinct regions and networks, run by the
-project), or some hosts are later run by outside operators from the same
-plan.
+Five VMs in five regions, run from one project by one operator, are an
+engineering rehearsal. They test the software, the runbook and the
+evidence chain across real networks. They don't establish independence
+between operators. BQPCoin's launch gate keeps its requirement of five
+*independently run* hosts, which this doesn't meet; independent operation
+is a separate step, with outside operators following the same plan.

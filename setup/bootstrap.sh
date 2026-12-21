@@ -17,10 +17,15 @@
 #     the bucket, to fetch builds;
 # * the bucket gs://PROJECT_ID-testnet (builds; uniform access, no public
 #   access);
+# * a dedicated VPC network, bqpcoin-testnet, with a subnet in each region
+#   testnet.json uses. Its only ingress rules are this script's: TCP 19333
+#   (the testnet's P2P port) from anywhere, and SSH only from IAP's range
+#   35.235.240.0/20. (Not the default network, whose default-allow-ssh rule
+#   admits SSH from anywhere.)
 # * a static external address per host (from testnet.json), so the seeds'
-#   addresses are fixed before the nodes start;
-# * firewall rules for VMs tagged bqpcoin-test: TCP 19333 (the testnet's
-#   P2P port) from anywhere, and SSH only from IAP's range 35.235.240.0/20;
+#   addresses are fixed before the nodes start, each in a different IPv4
+#   /16 (the testnet allows one outbound peer per network group): an
+#   address sharing a /16 with another is released and reserved again;
 # * project-wide OS Login;
 # * GitHub's OIDC as a workload identity provider, accepting only tokens of
 #   this repository (by ID, so a rename or a same-named repository can't
@@ -74,22 +79,53 @@ gcloud storage buckets add-iam-policy-binding "$bucket" --member "serviceAccount
 gcloud storage buckets add-iam-policy-binding "$bucket" --member "serviceAccount:$node" \
     --role roles/storage.objectViewer >/dev/null
 
-say "static addresses"
-python3 -c "import json,sys; [print(h, z['zone']) for h, z in json.load(open(sys.argv[1]))['hosts'].items()]" "$config" |
-while read -r host zone; do
-    name=bqpcoin-test-$(echo "$host" | tr '[:upper:]' '[:lower:]')
-    exists g compute addresses describe "$name" --region "${zone%-*}" \
-        || g compute addresses create "$name" --region "${zone%-*}"
-    echo "$host $(g compute addresses describe "$name" --region "${zone%-*}" --format='value(address)')"
+say "network: bqpcoin-testnet, its subnets and firewall rules"
+exists g compute networks describe bqpcoin-testnet \
+    || g compute networks create bqpcoin-testnet --subnet-mode custom
+n=0
+for region in $(python3 -c "import json,sys; d=json.load(open(sys.argv[1]))
+zs=[v['zone'] for v in d['hosts'].values()] + [d['qualify']['zone']]
+print(' '.join(dict.fromkeys(z.rsplit('-', 1)[0] for z in zs)))" "$config"); do
+    n=$((n + 1))
+    exists g compute networks subnets describe "bqpcoin-testnet-$region" --region "$region" \
+        || g compute networks subnets create "bqpcoin-testnet-$region" --network bqpcoin-testnet \
+            --region "$region" --range "10.20.$n.0/24"
 done
-
-say "firewall"
-exists g compute firewall-rules describe bqpcoin-test-p2p \
-    || g compute firewall-rules create bqpcoin-test-p2p --network default --direction INGRESS \
+exists g compute firewall-rules describe bqpcoin-testnet-p2p \
+    || g compute firewall-rules create bqpcoin-testnet-p2p --network bqpcoin-testnet --direction INGRESS \
         --allow tcp:19333 --source-ranges 0.0.0.0/0 --target-tags bqpcoin-test
-exists g compute firewall-rules describe bqpcoin-test-iap-ssh \
-    || g compute firewall-rules create bqpcoin-test-iap-ssh --network default --direction INGRESS \
+exists g compute firewall-rules describe bqpcoin-testnet-iap-ssh \
+    || g compute firewall-rules create bqpcoin-testnet-iap-ssh --network bqpcoin-testnet --direction INGRESS \
         --allow tcp:22 --source-ranges 35.235.240.0/20 --target-tags bqpcoin-test
+others=$(g compute firewall-rules list --filter "network~/bqpcoin-testnet$ AND direction=INGRESS" \
+    --format 'value(name)' | grep -vxE 'bqpcoin-testnet-(p2p|iap-ssh)' || true)
+if [ -n "$others" ]; then
+    echo "bootstrap: the bqpcoin-testnet network has other ingress rules: $others" >&2
+    exit 1
+fi
+
+say "static addresses, one per host, in distinct /16s"
+address() { g compute addresses describe "$1" --region "$2" --format='value(address)'; }
+python3 -c "import json,sys; [print(h, z['zone']) for h, z in json.load(open(sys.argv[1]))['hosts'].items()]" "$config" > "$HOME/.bqpcoin-hosts"
+declare -A taken
+while read -r host zone <&3; do
+    name=bqpcoin-test-$(echo "$host" | tr '[:upper:]' '[:lower:]') region=${zone%-*}
+    for attempt in 1 2 3 4 5 6; do
+        exists g compute addresses describe "$name" --region "$region" \
+            || g compute addresses create "$name" --region "$region"
+        ip=$(address "$name" "$region")
+        net16=$(echo "$ip" | cut -d. -f1-2)
+        if [ -z "${taken[$net16]:-}" ]; then
+            taken[$net16]=$host
+            echo "$host $ip"
+            break
+        fi
+        [ "$attempt" = 6 ] && { echo "bootstrap: $host keeps getting an address in ${taken[$net16]}'s /16" >&2; exit 1; }
+        echo "$host $ip shares ${taken[$net16]}'s /16: reserving another"
+        g compute addresses delete "$name" --region "$region"
+    done
+done 3< "$HOME/.bqpcoin-hosts"
+rm -f "$HOME/.bqpcoin-hosts"
 
 say "OS Login"
 g compute project-info add-metadata --metadata enable-oslogin=TRUE

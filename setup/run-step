@@ -1,0 +1,76 @@
+#!/usr/bin/env python3
+"""Runs one operator command on a testnet VM, as the node's user, and makes
+sure nothing secret leaves the VM in its output. Installed as
+/opt/bqpcoin/run-step by node-startup.sh; ops/lib.sh's `on` sends every
+command through it. The command arrives on standard input.
+
+1. Refuses, without running it, a command that would print a secret:
+   `wallet create` (the seed is in its output: use `wallet-create`, which
+   keeps it on the VM and prints the address), `wallet seed`, `wallet
+   restore`, `keygen`, and the RPC methods createwallet, restorewallet,
+   dumpseed and dumppreimages (also `descriptor preimages`).
+2. Runs it with bash (standard error into standard output) and redacts the
+   output before printing it: every value of a JSON or `key: value` field
+   named seed, preimage(s), passphrase, secret or private_key, and every
+   occurrence of a secret this VM holds (the wallet passphrase, and the
+   seed `wallet-create` recorded in ~/.bqpcoin_secrets).
+
+Exits with the command's status (2 if refused).
+"""
+import os
+import re
+import subprocess
+import sys
+
+REFUSED = [
+    (r'\bwallet\s+(create|seed|restore)\b', 'prints or takes the wallet seed: use wallet-create'),
+    (r'\bkeygen\b', 'prints a seed'),
+    (r'\b(createwallet|restorewallet|dumpseed|dumppreimages)\b', 'an RPC method that returns or takes a secret'),
+    (r'\bdescriptor\s+preimages?\b', 'prints or takes hashlock preimages'),
+]
+FIELD = r'(seed|seed_hex|preimages?|passphrase|secret|private_key)'
+REDACT = [
+    # "seed": "…" and "preimages": ["…", …] in JSON
+    (re.compile(r'("' + FIELD + r'"\s*:\s*)("[^"]*"|\[[^\]]*\])', re.I), r'\1"[redacted]"'),
+    # seed:    abcd… (keygen's and similar plain listings)
+    (re.compile(r'^(\s*' + FIELD + r'\s*[:=]\s*)\S.*$', re.I | re.M), r'\1[redacted]'),
+]
+
+
+def secrets():
+    home = os.path.expanduser('~')
+    out = []
+    for name in ('.passphrase', '.bqpcoin_secrets'):
+        try:
+            with open(os.path.join(home, name)) as f:
+                out += [line.strip() for line in f if len(line.strip()) >= 8]
+        except OSError:
+            pass
+    pp = os.environ.get('BQPCOIN_PASSPHRASE', '')
+    if len(pp) >= 8:
+        out.append(pp)
+    return sorted(set(out), key=len, reverse=True)
+
+
+def redact(text, known):
+    for pattern, repl in REDACT:
+        text = pattern.sub(repl, text)
+    for s in known:
+        text = text.replace(s, '[redacted]')
+    return text
+
+
+def main():
+    cmd = sys.stdin.read()
+    for pattern, why in REFUSED:
+        if re.search(pattern, cmd):
+            print(f'run-step: refused ({why}): {re.search(pattern, cmd).group(0)!r}')
+            return 2
+    r = subprocess.run(['bash', '-c', cmd], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                       stderr=subprocess.STDOUT, text=True, errors='replace')
+    sys.stdout.write(redact(r.stdout, secrets()))
+    return r.returncode
+
+
+if __name__ == '__main__':
+    sys.exit(main())

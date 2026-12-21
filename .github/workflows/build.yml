@@ -14,11 +14,9 @@ on:
         required: false
         default: ""
 permissions:
+  actions: read
   contents: write
   id-token: write
-concurrency:
-  group: testnet
-  cancel-in-progress: false
 jobs:
   build:
     runs-on: ubuntu-24.04
@@ -30,6 +28,10 @@ jobs:
       GCP_BUCKET: ${{ vars.GCP_BUCKET }}
     steps:
       - uses: actions/checkout@v5
+      - name: One step at a time
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ops/guard.sh
       - name: Inputs
         id: in
         run: |
@@ -69,8 +71,23 @@ jobs:
           service_account: ${{ vars.GCP_SA }}
       - uses: google-github-actions/setup-gcloud@v2
       - name: Upload to the bucket
-        run: gcloud storage cp stage/* "$GCP_BUCKET/builds/$COMMIT/"
+        # A staged build is never replaced. If one exists for the commit,
+        # this build must be the same binary (it is reproducible); else
+        # the run fails.
+        run: |
+          dest="$GCP_BUCKET/builds/$COMMIT"
+          if gcloud storage cat "$dest/bqpcoin.sha256" > staged.sha256 2>/dev/null; then
+            if [ "$(cut -d' ' -f1 staged.sha256)" = "$(cut -d' ' -f1 stage/bqpcoin.sha256)" ]; then
+              echo "already staged, the same binary"
+            else
+              echo "a different binary is already staged for $COMMIT: $(cat staged.sha256)"; exit 1
+            fi
+          else
+            gcloud storage cp stage/* "$dest/"
+          fi
       - name: Record
         run: |
+          . ops/lib.sh
           mkdir rec && cp stage/bqpcoin.sha256 stage/bqpcoin.buildinfo rec/
-          ops/record.sh rec "builds/$COMMIT" "build $COMMIT"
+          run_json "$COMMIT" "" "" > rec/run.json
+          ops/record.sh rec "builds/$COMMIT/$(run_dir build)" "build $COMMIT"

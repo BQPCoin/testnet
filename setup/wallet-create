@@ -1,0 +1,19 @@
+#!/bin/bash
+# Creates the node's wallet and prints only its address. Installed as
+# /opt/bqpcoin/wallet-create; use it where the plan says `wallet create`
+# (run-step refuses that, as its output carries the seed). Same arguments
+# as `bqpcoin wallet create` (the plan's --datadir and --network). The full
+# output, seed included, stays on the VM in ~/.wallet-create.json (mode
+# 0600), and the seed goes to ~/.bqpcoin_secrets, which run-step redacts
+# from every later output.
+set -euo pipefail
+umask 077
+out=$HOME/.wallet-create.json
+if [ -s "$out" ]; then
+    echo "wallet-create: this VM already made its wallet ($out); its address:" >&2
+else
+    /opt/bqpcoin/bqpcoin wallet create "$@" > "$out.tmp"
+    mv "$out.tmp" "$out"
+    python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["seed"])' "$out" >> "$HOME/.bqpcoin_secrets"
+fi
+python3 -c 'import json,sys; print(json.dumps({"address": json.load(open(sys.argv[1]))["address"]}))' "$out"

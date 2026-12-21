@@ -1,6 +1,10 @@
 # Copies every host's evidence directory (/var/lib/bqpcoin-evidence: the
 # evidence.py captures, tips, checkpoints, node logs) to the evidence branch
-# under evidence/LABEL/, all hosts' files side by side. With report_args, it
+# under evidence/NNNNN-LABEL-rRUN-aATTEMPT/, all hosts' files side by side,
+# with run.json naming the build commit and rehearsal. Every host must run
+# the given commit and belong to one rehearsal (deploy's), or nothing is
+# collected. Each collection is a new directory: never mixed with an
+# earlier one's files. With report_args, it
 # then runs the installed build's evidence.py report there (e.g. the plan's
 # final `--hosted` command, without `python3 evidence.py report`) and
 # records report.md; the run fails if the report does.
@@ -15,16 +19,17 @@ on:
       label:
         description: A short name for the record (letters, digits, dashes)
         required: true
+      commit:
+        description: The build every host must run (the candidate commit)
+        required: true
       report_args:
         description: Arguments for evidence.py report, run in the collected files (empty for none)
         required: false
         default: ""
 permissions:
+  actions: read
   contents: write
   id-token: write
-concurrency:
-  group: testnet
-  cancel-in-progress: false
 jobs:
   collect:
     runs-on: ubuntu-24.04
@@ -32,11 +37,16 @@ jobs:
     env:
       HOSTS: ${{ inputs.hosts }}
       LABEL: ${{ inputs.label }}
+      COMMIT: ${{ inputs.commit }}
       REPORT_ARGS: ${{ inputs.report_args }}
       GCP_PROJECT: ${{ vars.GCP_PROJECT }}
       GCP_BUCKET: ${{ vars.GCP_BUCKET }}
     steps:
       - uses: actions/checkout@v5
+      - name: One step at a time
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ops/guard.sh
       - uses: google-github-actions/auth@v2
         with:
           workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
@@ -45,20 +55,27 @@ jobs:
       - name: Collect
         run: |
           [[ $LABEL =~ ^[A-Za-z0-9-]+$ ]] || { echo "label: letters, digits and dashes"; exit 1; }
+          [[ $COMMIT =~ ^[0-9a-f]{40}$ ]] || { echo "commit must be a full 40-hex SHA"; exit 1; }
           . ops/lib.sh
+          rehearsal=
+          for h in $(expand "$HOSTS"); do
+            # shellcheck disable=SC2016 # expands on the VM
+            read -r built r < <(as_root "$h" 'echo "$(cat /opt/bqpcoin/READY) $(cat /var/lib/bqpcoin-evidence/REHEARSAL)"')
+            [ "$built" = "$COMMIT" ] || { echo "$h runs build $built, not $COMMIT"; exit 1; }
+            [ -z "$rehearsal" ] || [ "$r" = "$rehearsal" ] || { echo "$h is in rehearsal $r, not $rehearsal"; exit 1; }
+            rehearsal=$r
+          done
           mkdir rec
           for h in $(expand "$HOSTS"); do
-            as_root "$h" "tar -C /var/lib/bqpcoin-evidence -cz ." > "$h.tgz"
+            as_root "$h" "tar -C /var/lib/bqpcoin-evidence -cz --exclude=./REHEARSAL ." > "$h.tgz"
             tar -xzf "$h.tgz" -C rec
-            commit=$(as_root "$h" "cat /opt/bqpcoin/READY")
-            echo "$h: $(tar -tzf "$h.tgz" | wc -l) files, build $commit"
+            echo "$h: $(tar -tzf "$h.tgz" | wc -l) files"
           done
-          echo "$commit" > rec/build-commit
+          echo "REHEARSAL=$rehearsal" >> "$GITHUB_ENV"
       - name: Report
         if: inputs.report_args != ''
         run: |
-          commit=$(cat rec/build-commit)
-          gcloud storage cp "$GCP_BUCKET/builds/$commit/evidence.py" evidence.py
+          gcloud storage cp "$GCP_BUCKET/builds/$COMMIT/evidence.py" evidence.py
           set +e
           (cd rec && bash -c "python3 -I ../evidence.py report $REPORT_ARGS" > report.out 2>&1)
           echo $? > rec/report.exit
@@ -66,7 +83,9 @@ jobs:
           cat rec/report.out
       - name: Record
         run: |
-          ops/record.sh rec "evidence/$LABEL" "collect $LABEL from $HOSTS"
+          . ops/lib.sh
+          run_json "$COMMIT" "$REHEARSAL" "$HOSTS" > rec/run.json
+          ops/record.sh rec "evidence/$(run_dir "$LABEL")" "collect $LABEL from $HOSTS (rehearsal $REHEARSAL)"
           if [ -f rec/report.exit ] && [ "$(cat rec/report.exit)" != 0 ]; then
             echo "the report failed (exit $(cat rec/report.exit))"; exit 1
           fi

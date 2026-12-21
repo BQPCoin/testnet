@@ -1,8 +1,11 @@
 # Runs one command on one or more hosts, in order, as the node's user (a
-# login shell: NODE, BQPCOIN_PASSPHRASE and PATH set), over IAP SSH. The
-# runbook's commands come from scripts/hosted_plan.py. Each host's output is
-# recorded on the evidence branch under runs/; the run fails if any host's
-# command does.
+# login shell: NODE, BQPCOIN_PASSPHRASE and PATH set), over IAP SSH,
+# through the VM's run-step guard: commands that would print a secret are
+# refused (use wallet-create where the plan says `wallet create`), and
+# secrets are redacted from the output before it leaves the VM. The
+# runbook's commands come from scripts/hosted_plan.py. Each host's output,
+# with its build and rehearsal, is recorded on the evidence branch under
+# runs/; the run fails if any host's command does.
 name: run
 on:
   workflow_dispatch:
@@ -17,11 +20,9 @@ on:
         description: A short name for the record (letters, digits, dashes)
         required: true
 permissions:
+  actions: read
   contents: write
   id-token: write
-concurrency:
-  group: testnet
-  cancel-in-progress: false
 jobs:
   run:
     runs-on: ubuntu-24.04
@@ -33,6 +34,10 @@ jobs:
       GCP_PROJECT: ${{ vars.GCP_PROJECT }}
     steps:
       - uses: actions/checkout@v5
+      - name: One step at a time
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ops/guard.sh
       - uses: google-github-actions/auth@v2
         with:
           workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
@@ -47,13 +52,16 @@ jobs:
           status=0
           for h in $(expand "$HOSTS"); do
             echo "== $h"
+            # shellcheck disable=SC2016 # expands on the VM
+            as_root "$h" 'echo "build $(cat /opt/bqpcoin/READY) rehearsal $(cat /var/lib/bqpcoin-evidence/REHEARSAL 2>/dev/null)"' > "rec/$h.log"
             set +e
-            on "$h" "$COMMAND" > "rec/$h.log" 2>&1
+            on "$h" "$COMMAND" >> "rec/$h.log" 2>&1
             code=$?
             set -e
             echo "exit $code" >> "rec/$h.log"
             cat "rec/$h.log"
             [ $code = 0 ] || status=1
           done
-          ops/record.sh rec "runs/$(printf '%05d' "$GITHUB_RUN_NUMBER")-$LABEL" "run $LABEL on $HOSTS"
+          run_json "" "" "$HOSTS" > rec/run.json
+          ops/record.sh rec "runs/$(run_dir "$LABEL")" "run $LABEL on $HOSTS"
           exit $status

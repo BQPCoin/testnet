@@ -5,6 +5,9 @@
 #
 # Copies SRC_DIR's contents to DEST_DIR on the branch (created as an orphan
 # the first time) and pushes, retrying if another run pushed meanwhile.
+# Records are immutable: if DEST_DIR already exists on the branch, nothing
+# is written and it fails (every workflow names its records by run ID and
+# attempt, so this only happens on a mistake).
 set -euo pipefail
 src=$(realpath "$1") dest=$2 msg=$3
 work=$(mktemp -d)
@@ -18,6 +21,10 @@ for attempt in 1 2 3 4 5; do
         git worktree add -q --detach "$work/ev"
         git -C "$work/ev" checkout -q --orphan evidence-new
         git -C "$work/ev" rm -rq . 2>/dev/null || true
+    fi
+    if [ -e "$work/ev/$dest" ]; then
+        echo "record: $dest already exists on the evidence branch; records are never replaced" >&2
+        exit 1
     fi
     mkdir -p "$work/ev/$dest"
     cp -R "$src/." "$work/ev/$dest/"

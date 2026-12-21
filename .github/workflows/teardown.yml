@@ -9,11 +9,9 @@ on:
         description: Type "delete the testnet"
         required: true
 permissions:
+  actions: read
   contents: read
   id-token: write
-concurrency:
-  group: testnet
-  cancel-in-progress: false
 jobs:
   teardown:
     runs-on: ubuntu-24.04
@@ -23,6 +21,10 @@ jobs:
       GCP_PROJECT: ${{ vars.GCP_PROJECT }}
     steps:
       - uses: actions/checkout@v5
+      - name: One step at a time
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ops/guard.sh
       - name: Confirm
         run: '[ "$CONFIRM" = "delete the testnet" ] || { echo "not confirmed"; exit 1; }'
       - uses: google-github-actions/auth@v2
@@ -39,3 +41,6 @@ jobs:
               gcloud compute instances delete "$name" --project "$GCP_PROJECT" --zone "$(zone "$h")" --quiet
             fi
           done
+          left=$(gcloud compute instances list --project "$GCP_PROJECT" --filter "name~^bqpcoin-" --format 'value(name)')
+          [ -z "$left" ] || { echo "still running: $left"; exit 1; }
+          echo "no testnet VM left"
