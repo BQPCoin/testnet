@@ -2,16 +2,20 @@
 # deploy gives the rehearsal VMs a lease of testnet.json's lease_hours (72)
 # and renews it on every deploy; qualify gives its VM 6 hours. A bqpcoin-*
 # VM without a valid lease is deleted lease_hours after it was created.
-# Not held back by the one-step guard: it must run even mid-rehearsal (a
-# rehearsal longer than 72 hours renews the lease with a deploy). Records
-# what it deleted on the evidence branch, and fails if a VM it deleted is
-# still there.
+# Only the testnet's own VMs (the five hosts and bqpcoin-qualify). It skips
+# the hour while another testnet run is active, and the other workflows'
+# guards won't start while it runs; each candidate is read again just
+# before deletion, and kept if its lease was renewed or it was replaced. A
+# rehearsal longer than 72 hours renews the lease with a deploy. Records
+# what it deleted on the evidence branch, and fails if a lookup or a
+# deletion fails (ops/safeguard.sh).
 name: safeguard
 on:
   schedule:
     - cron: "17 * * * *"
   workflow_dispatch:
 permissions:
+  actions: read
   contents: write
   id-token: write
 jobs:
@@ -28,19 +32,14 @@ jobs:
           service_account: ${{ vars.GCP_SA }}
       - uses: google-github-actions/setup-gcloud@v2
       - name: Delete VMs past their lease
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           . ops/lib.sh
-          gcloud compute instances list --project "$GCP_PROJECT" --filter "name~^bqpcoin-" --format json > vms.json
-          ops/expired.py --lease-hours "$(cfg "['lease_hours']")" < vms.json > expired.txt
-          if [ ! -s expired.txt ]; then echo "no VM past its lease"; exit 0; fi
+          ops/safeguard.sh > deleted.txt
+          if [ ! -s deleted.txt ]; then echo "nothing deleted"; exit 0; fi
+          cat deleted.txt
           mkdir rec
-          while read -r name zone <&3; do
-            echo "deleting $name ($zone): past its lease"
-            gcloud compute instances delete "$name" --project "$GCP_PROJECT" --zone "$zone" --quiet
-            if gcloud compute instances describe "$name" --project "$GCP_PROJECT" --zone "$zone" >/dev/null 2>&1; then
-              echo "$name still exists"; exit 1
-            fi
-          done 3< expired.txt
-          cp expired.txt rec/deleted.txt
-          run_json "" "" "$(cut -d' ' -f1 expired.txt | tr '\n' ' ')" > rec/run.json
+          cp deleted.txt rec/
+          run_json "" "" "$(cut -d' ' -f2 deleted.txt | tr '\n' ' ')" > rec/run.json
           ops/record.sh rec "safeguard/$(run_dir expired)" "safeguard: deleted VMs past their lease"

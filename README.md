@@ -29,7 +29,9 @@ operator, human or Claude, reads results.
 | `setup/node-startup.sh` | Each VM's boot script: the node user, the build installed after its SHA-256 is checked, the guard and wallet helper, the rehearsal ID |
 | `setup/run-step` | On each VM, every operator command goes through it: it refuses commands that print secrets and redacts secrets from output before it leaves the VM |
 | `setup/wallet-create` | Creates the node's wallet and prints only its address; the seed stays on the VM |
-| `ops/guard.sh` | Fails a run if any other testnet run is active: one step at a time |
+| `ops/guard.sh` | Fails a run if any other testnet run is active (exit 1) or the check can't be made (exit 2): one step at a time |
+| `ops/collect-check.sh` | `collect`'s precondition: every host on the commit, with the same valid rehearsal ID |
+| `ops/safeguard.sh` | The safeguard's work: the testnet's own VMs past their lease, each re-read before deletion |
 | `ops/qualify-record.sh`, `ops/qualify-delete.sh` | `qualify`'s record and delete steps, which fail rather than hide a failure |
 | `ops/expired.py` | Which VMs are past their lease, for the safeguard |
 | `tests/` | The offline tests (`tests/run.sh`), run by CI with stubs in place of Google Cloud and GitHub |
@@ -45,8 +47,9 @@ operator, human or Claude, reads results.
 | `.github/workflows/ci.yml` | On every pull request and push to `main`: lint and the offline tests |
 
 **One step at a time.** Every workflow starts with `ops/guard.sh`, which
-fails the run if any other testnet run (of any of these workflows) is
-queued or in progress. Start each step after the previous one has
+fails the run if any other testnet run (of any of these workflows, the
+safeguard included) is queued or in progress, or if any of its lookups
+fails: an unanswered query never counts as "nothing active". Start each step after the previous one has
 finished. Overlapping steps then fail loudly instead of running out of
 order. GitHub's own concurrency groups aren't used: they keep only one
 pending run and cancel the rest, which could drop or reorder steps.
@@ -153,10 +156,17 @@ seconds.
 * `qualify` gives its VM 6 hours.
 
 The `safeguard` workflow runs every hour, from GitHub's schedule. It
-deletes any `bqpcoin-` VM past its lease, or, without a valid lease, more
-than 72 hours after it was created. It records what it deleted under
-`safeguard/`, and fails if a VM it deleted is still there. The one-step
-guard doesn't hold it back.
+deletes the testnet's own VMs (the five hosts and `bqpcoin-qualify`) that
+are past their lease, or, without a valid lease, more than 72 hours after
+they were created.
+* **Coordinated:** it skips the hour while another testnet run is active,
+  and the other workflows won't start while it runs.
+* **Rechecked:** each candidate is read again just before deletion, and
+  kept if its lease was renewed or it was replaced by a new instance
+  meanwhile.
+
+It records what it deleted under `safeguard/`, and fails if a lookup or a
+deletion fails, or a deleted VM is still there.
 
 GitHub suspends scheduled workflows in a public repository after 60 days
 without activity; a push re-enables them.
@@ -172,10 +182,18 @@ and shellcheck. It covers:
   transport, `run-step`'s refusals and redaction (a synthetic seed and the
   passphrase never leave the VM, however printed), `wallet-create`, and a
   tampered binary refused;
-* the guard, and the recorder (immutable records);
-* `qualify`: a failure to record, a failing deletion, and a VM still there
-  after deleting each fail the step;
-* the safeguard's lease rule.
+* the guard: another run active, one failed lookup, a full outage;
+* the recorder, from a checkout with files of its own: the first tree is
+  exactly the first record; records are immutable; a failing commit (a
+  pre-commit hook) fails `qualify`'s record step and pushes nothing;
+* `qualify`: a failure to record, a failing deletion, a VM still there
+  after deleting, and a failed lookup before deleting or while verifying
+  each fail the step;
+* `collect`'s precondition: a missing rehearsal ID on the first, a later
+  or every host, two rehearsals, another build, a malformed ID;
+* the safeguard: its lease rule, a lease renewed or a VM replaced between
+  listing and deletion (both kept), a busy testnet (skipped), a failed
+  check or listing (failed).
 
 ## What it costs
 

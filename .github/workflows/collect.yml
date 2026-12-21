@@ -57,14 +57,7 @@ jobs:
           [[ $LABEL =~ ^[A-Za-z0-9-]+$ ]] || { echo "label: letters, digits and dashes"; exit 1; }
           [[ $COMMIT =~ ^[0-9a-f]{40}$ ]] || { echo "commit must be a full 40-hex SHA"; exit 1; }
           . ops/lib.sh
-          rehearsal=
-          for h in $(expand "$HOSTS"); do
-            # shellcheck disable=SC2016 # expands on the VM
-            read -r built r < <(as_root "$h" 'echo "$(cat /opt/bqpcoin/READY) $(cat /var/lib/bqpcoin-evidence/REHEARSAL)"')
-            [ "$built" = "$COMMIT" ] || { echo "$h runs build $built, not $COMMIT"; exit 1; }
-            [ -z "$rehearsal" ] || [ "$r" = "$rehearsal" ] || { echo "$h is in rehearsal $r, not $rehearsal"; exit 1; }
-            rehearsal=$r
-          done
+          rehearsal=$(ops/collect-check.sh "$COMMIT" "$HOSTS")
           mkdir rec
           for h in $(expand "$HOSTS"); do
             as_root "$h" "tar -C /var/lib/bqpcoin-evidence -cz --exclude=./REHEARSAL ." > "$h.tgz"
