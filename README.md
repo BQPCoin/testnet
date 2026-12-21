@@ -38,6 +38,7 @@ operator, human or Claude, reads results.
 | `tests/` | The offline tests (`tests/run.sh`), run by CI with stubs in place of Google Cloud and GitHub |
 | `ops/lib.sh` | Helpers: hosts, zones, SSH through IAP as the node's user or root |
 | `ops/record.sh` | Commits a run's output to the `evidence` branch |
+| `ops/run-hosts.sh` | `run`'s work: the command on each host, its output apart from the SSH client's messages |
 | `.github/workflows/build.yml` | A BQPCoin commit built reproducibly (twice, compared), optionally checked against the draft release's SHA-256, and staged in the bucket |
 | `.github/workflows/deploy.yml` | The five VMs created or updated on a staged build; the roster recorded |
 | `.github/workflows/run.yml` | One command on one or more hosts, as the node's user, recorded |
@@ -139,7 +140,7 @@ Writing an existing directory fails.
 |---|---|
 | `builds/COMMIT/…/` | The build's `.sha256` and `.buildinfo` |
 | `deploy/COMMIT/…/roster.json` | The hosts' addresses, for `hosted_plan.py` |
-| `runs/…/` | The command, and each host's build, rehearsal, output and exit status |
+| `runs/…/` | The command, and each host's build, rehearsal, output and exit status (`HOST.log`); the SSH client's own messages, if any, apart in `HOST.ssh.log` |
 | `evidence/…/` | Every host's evidence files, and `report.md` |
 | `qualify/COMMIT-MACHINE/…/` | `qualify.txt`, `qualify.json`, the exit status and the machine's CPU details |
 

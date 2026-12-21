@@ -27,10 +27,24 @@ remote() {
     [ "$user" = bqpcoin ] && shell=/opt/bqpcoin/run-step
     echo "echo $b64 | base64 -d | sudo -iu $user $shell"
 }
+# The job's SSH key, made once and quietly (gcloud would otherwise print
+# ssh-keygen's fingerprint and art on the first connection).
+ssh_key() {
+    local key=$HOME/.ssh/google_compute_engine
+    [ -f "$key" ] && return 0
+    mkdir -p "$HOME/.ssh"
+    ssh-keygen -q -t rsa -b 3072 -N '' -C bqpcoin-testnet-ops -f "$key"
+}
+# ssh_to HOST ARGS...: gcloud's own messages (OS Login certificates, the
+# IAP tunnel's hints) are kept down with --verbosity=error and ssh -q, and
+# whatever remains goes to standard error; the remote command's output is
+# standard output.
 ssh_to() {
     local h=$1
     shift
-    gcloud compute ssh "$(vmname "$h")" --project "$GCP_PROJECT" --zone "$(zone "$h")" --tunnel-through-iap --quiet \
+    ssh_key
+    gcloud compute ssh "$(vmname "$h")" --project "$GCP_PROJECT" --zone "$(zone "$h")" --tunnel-through-iap \
+        --quiet --verbosity=error --ssh-flag=-q \
         --ssh-flag=-oServerAliveInterval=30 --ssh-flag=-oStrictHostKeyChecking=no "$@"
 }
 # on HOST COMMAND: run COMMAND as the node's user (a login shell, so NODE,
