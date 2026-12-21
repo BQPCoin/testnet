@@ -30,6 +30,9 @@ operator, human or Claude, reads results.
 | `setup/run-step` | On each VM, every operator command goes through it: it refuses commands that print secrets and redacts secrets from output before it leaves the VM |
 | `setup/wallet-create` | Creates the node's wallet and prints only its address; the seed stays on the VM |
 | `ops/guard.sh` | Fails a run if any other testnet run is active: one step at a time |
+| `ops/qualify-record.sh`, `ops/qualify-delete.sh` | `qualify`'s record and delete steps, which fail rather than hide a failure |
+| `ops/expired.py` | Which VMs are past their lease, for the safeguard |
+| `tests/` | The offline tests (`tests/run.sh`), run by CI with stubs in place of Google Cloud and GitHub |
 | `ops/lib.sh` | Helpers: hosts, zones, SSH through IAP as the node's user or root |
 | `ops/record.sh` | Commits a run's output to the `evidence` branch |
 | `.github/workflows/build.yml` | A BQPCoin commit built reproducibly (twice, compared), optionally checked against the draft release's SHA-256, and staged in the bucket |
@@ -38,6 +41,8 @@ operator, human or Claude, reads results.
 | `.github/workflows/collect.yml` | Every host's evidence files collected, optionally with `evidence.py report` run on them |
 | `.github/workflows/qualify.yml` | `qualify-block` on a fresh VM of the reference machine type, recorded; the VM deleted afterwards |
 | `.github/workflows/teardown.yml` | Every VM deleted |
+| `.github/workflows/safeguard.yml` | Every hour: any VM past its 72-hour lease deleted |
+| `.github/workflows/ci.yml` | On every pull request and push to `main`: lint and the offline tests |
 
 **One step at a time.** Every workflow starts with `ops/guard.sh`, which
 fails the run if any other testnet run (of any of these workflows) is
@@ -138,12 +143,47 @@ Writing an existing directory fails.
 git fetch origin evidence && git log --oneline FETCH_HEAD | head
 ```
 
+## The 72-hour safeguard
+
+Every VM carries a `bqpcoin-lease` label: when it expires, in Unix
+seconds.
+* `deploy` sets it to `lease_hours` (72, in `testnet.json`) from now, on
+  every run, so a rehearsal that needs longer renews it by deploying again
+  (without `fresh`).
+* `qualify` gives its VM 6 hours.
+
+The `safeguard` workflow runs every hour, from GitHub's schedule. It
+deletes any `bqpcoin-` VM past its lease, or, without a valid lease, more
+than 72 hours after it was created. It records what it deleted under
+`safeguard/`, and fails if a VM it deleted is still there. The one-step
+guard doesn't hold it back.
+
+GitHub suspends scheduled workflows in a public repository after 60 days
+without activity; a push re-enables them.
+
+## Tests
+
+`tests/run.sh` runs everything that can be checked without Google Cloud,
+with stubs in its place. CI runs it on every pull request, with actionlint
+and shellcheck. It covers:
+* `setup/bootstrap.sh`: distinct /16s, and a network with another ingress
+  rule refused;
+* the VM, on a stand-in run as root: the boot script, the command
+  transport, `run-step`'s refusals and redaction (a synthetic seed and the
+  passphrase never leave the VM, however printed), `wallet-create`, and a
+  tampered binary refused;
+* the guard, and the recorder (immutable records);
+* `qualify`: a failure to record, a failing deletion, and a VM still there
+  after deleting each fail the step;
+* the safeguard's lease rule.
+
 ## What it costs
 
 At list prices, checked before use: an `e2-standard-2` VM is roughly
 $0.07 an hour, so five for a two-day rehearsal come to roughly $15–30 with
 disks, static addresses and traffic. A half-hour `qualify` run on a
-`c3-standard-4` costs a dollar or two. Teardown deletes the VMs; the
+`c3-standard-4` costs a dollar or two. The safeguard bounds a forgotten VM
+to its lease (72 hours, a few dollars). Teardown deletes the VMs; the
 static addresses, which cost a little while reserved, stay until removed
 (below).
 

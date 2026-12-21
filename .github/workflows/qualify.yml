@@ -54,6 +54,7 @@ jobs:
             --machine-type "$machine" --boot-disk-size 30GB \
             --image-family "$(cfg "['image_family']")" --image-project "$(cfg "['image_project']")" \
             --subnet "$(subnet "$(zone Q)")" --tags bqpcoin-test --shielded-secure-boot \
+            --labels "bqpcoin-lease=$(( $(date +%s) + 6 * 3600 ))" \
             --service-account "$NODE_SA" --scopes https://www.googleapis.com/auth/devstorage.read_only \
             --metadata "node=Q,build=$GCP_BUCKET/builds/$COMMIT,rehearsal=qualify-$GITHUB_RUN_ID" \
             --metadata-from-file startup-script=setup/node-startup.sh,run-step=setup/run-step,wallet-create=setup/wallet-create
@@ -79,24 +80,10 @@ jobs:
           cat rec/qualify.txt
       - name: Record
         if: always()
-        run: |
-          . ops/lib.sh
-          if [ ! -d rec ]; then
-            echo "nothing to record: the measurement didn't finish"; exit 1
-          fi
-          run_json "$COMMIT" "" Q > rec/run.json
-          ops/record.sh rec "qualify/$COMMIT-$MACHINE/$(run_dir qualify)" "qualify-block $COMMIT on $MACHINE"
+        run: ops/qualify-record.sh
       - name: Delete the VM
         if: always()
-        run: |
-          . ops/lib.sh
-          if gcloud compute instances describe bqpcoin-qualify --project "$GCP_PROJECT" --zone "$(zone Q)" >/dev/null 2>&1; then
-            gcloud compute instances delete bqpcoin-qualify --project "$GCP_PROJECT" --zone "$(zone Q)" --quiet
-          fi
-          if gcloud compute instances describe bqpcoin-qualify --project "$GCP_PROJECT" --zone "$(zone Q)" >/dev/null 2>&1; then
-            echo "bqpcoin-qualify still exists: delete it by hand (it costs money while it runs)"; exit 1
-          fi
-          echo "bqpcoin-qualify deleted"
+        run: ops/qualify-delete.sh
       - name: Verdict
         # Runs only if every step before it succeeded, recording and
         # deletion included.

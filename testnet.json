@@ -1,5 +1,5 @@
 {
-  "comment": "The hosted testnet rehearsal's hosts (docs/ARCHITECTURE.md §5c of BQPCoin/BQPCoin): one VM per node, each in its own region, so their addresses fall in distinct /16s (the testnet allows one outbound peer per network group) and blocks cross real long-distance links. Names: bqpcoin-test-<letter>.",
+  "comment": "The hosted testnet rehearsal's hosts (docs/ARCHITECTURE.md \u00a75c of BQPCoin/BQPCoin): one VM per node, each in its own region, so their addresses fall in distinct /16s (the testnet allows one outbound peer per network group) and blocks cross real long-distance links. Names: bqpcoin-test-<letter>.",
   "network": "test",
   "port": 19333,
   "machine_type": "e2-standard-2",
@@ -8,15 +8,27 @@
   "image_project": "ubuntu-os-cloud",
   "toolchain": "1.97.0",
   "hosts": {
-    "S": {"zone": "us-central1-a"},
-    "A": {"zone": "us-east1-b"},
-    "B": {"zone": "europe-west1-b"},
-    "C": {"zone": "asia-east1-a"},
-    "D": {"zone": "australia-southeast1-a"}
+    "S": {
+      "zone": "us-central1-a"
+    },
+    "A": {
+      "zone": "us-east1-b"
+    },
+    "B": {
+      "zone": "europe-west1-b"
+    },
+    "C": {
+      "zone": "asia-east1-a"
+    },
+    "D": {
+      "zone": "australia-southeast1-a"
+    }
   },
   "qualify": {
     "comment": "The launch reference hardware for `bqpcoin qualify-block` (docs/MAINNET.md, Block capacity): the machine type launch nodes are sized by.",
     "zone": "us-central1-a",
     "machine_type": "c3-standard-4"
-  }
+  },
+  "lease_hours": 72,
+  "comment_lease": "Every VM carries a bqpcoin-lease label (its expiry, Unix seconds): deploy sets lease_hours from now, on every run; the hourly safeguard workflow deletes VMs past it."
 }

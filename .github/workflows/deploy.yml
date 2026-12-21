@@ -52,6 +52,8 @@ jobs:
           gcloud storage ls "$GCP_BUCKET/builds/$COMMIT/bqpcoin" >/dev/null || { echo "no staged build for $COMMIT: run build first"; exit 1; }
           . ops/lib.sh
           meta_files=startup-script=setup/node-startup.sh,run-step=setup/run-step,wallet-create=setup/wallet-create
+          # The lease the hourly safeguard enforces, renewed by every deploy.
+          lease=$(( $(date +%s) + $(cfg "['lease_hours']") * 3600 ))
           for h in $(hosts); do
             name=$(vm "$h") z=$(zone "$h")
             if gcloud compute instances describe "$name" --project "$GCP_PROJECT" --zone "$z" >/dev/null 2>&1; then
@@ -70,6 +72,7 @@ jobs:
               fi
               gcloud compute instances add-metadata "$name" --project "$GCP_PROJECT" --zone "$z" \
                 --metadata "build=$GCP_BUCKET/builds/$COMMIT,rehearsal=$rehearsal" --metadata-from-file "$meta_files"
+              gcloud compute instances add-labels "$name" --project "$GCP_PROJECT" --zone "$z" --labels "bqpcoin-lease=$lease"
               as_root "$h" "google_metadata_script_runner startup"
             else
               rehearsal=$GITHUB_RUN_ID
@@ -77,6 +80,7 @@ jobs:
                 --machine-type "$(cfg "['machine_type']")" --boot-disk-size "$(cfg "['disk_gb']")GB" \
                 --image-family "$(cfg "['image_family']")" --image-project "$(cfg "['image_project']")" \
                 --subnet "$(subnet "$z")" --address "$name" --tags bqpcoin-test --shielded-secure-boot \
+                --labels "bqpcoin-lease=$lease" \
                 --service-account "$NODE_SA" --scopes https://www.googleapis.com/auth/devstorage.read_only \
                 --metadata "node=$h,build=$GCP_BUCKET/builds/$COMMIT,rehearsal=$rehearsal" \
                 --metadata-from-file "$meta_files"

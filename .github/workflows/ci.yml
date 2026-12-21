@@ -1,0 +1,30 @@
+# Checks every pull request and push to main, offline (no Google Cloud):
+# actionlint (with shellcheck) on the workflows, shellcheck on the scripts,
+# and tests/run.sh, the stubbed tests of the bootstrap, the VM's boot
+# script, run-step and wallet-create, the guard, the recorder, qualify's
+# record and delete steps, and the safeguard's lease rule.
+name: CI
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - name: actionlint 1.7.7 (checksum pinned)
+        run: |
+          curl -sSL -o al.tgz https://github.com/rhysd/actionlint/releases/download/v1.7.7/actionlint_1.7.7_linux_amd64.tar.gz
+          echo "023070a287cd8cccd71515fedc843f1985bf96c436b7effaecce67290e7e0757  al.tgz" | sha256sum -c -
+          tar -xzf al.tgz actionlint
+      - run: ./actionlint -shellcheck "$(command -v shellcheck)" .github/workflows/*.yml
+      - run: shellcheck -x -s bash ops/*.sh setup/*.sh setup/wallet-create tests/*.sh
+      - run: python3 -m py_compile setup/run-step ops/expired.py
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - run: tests/run.sh
