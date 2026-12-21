@@ -1,0 +1,99 @@
+build bdf1f3f6b81a47307831ee3a483cedefd87f34cf rehearsal 50859995697
+node C
+bqpcoin — a hash-based post-quantum blockchain (assumes P = BQP)
+
+USAGE:
+    bqpcoin demo   [--scheme 128f|128s|192s|256s|hybrid] [--blocks N]
+    bqpcoin keygen [--scheme 128f|128s|192s|256s|hybrid]
+    bqpcoin params
+    bqpcoin pow-bench [--evals N]
+    bqpcoin pow-quantum [--mean SECS] [--overhead SECS] [--machines N] [--trials N]
+                   (a Grover mining cost model for the PoW, and a block race)
+    bqpcoin difficulty-sim [--network main|test] [--cores SCHEDULE] [--days N]
+                   [--runs N] [--seed N] [--interval N] [--eval-ms MS]
+                   [--rule window|asert] [--half-life HOURS] [--anchor first|genesis]
+                   [--floor EVALS] [--launch-delay HOURS] [--jitter SECS] [--sustain DAYS]
+                   [--compare]
+                   (how retargeting meets a network of the wrong size; SCHEDULE is
+                   CORES[@HOURS],..., e.g. 100,1@720; default: the launch assumption.
+                   --rule defaults to the network's (ASERT on main and test);
+                   --compare prints the comparison tables of ARCHITECTURE §4)
+    bqpcoin node   [--network regtest|test|test-rehearsal|main] [--listen HOST:PORT]
+                   [--connect [NODEID@]HOST:PORT]... [--seed [NODEID@]HOST:PORT]...
+                   [--no-default-seeds] [--local-peers]
+                   [--max-outbound N] [--datadir DIR] [--identity-seed TEXT]
+                   [--mine-to ADDRESS [--mine-every SECS] [--mine-paused]] [--verbose]
+                   [--rpc HOST:PORT] [--snapshot FILE] [--utxo-cache MIB]
+    bqpcoin import-chain --from OLD_DB --datadir DIR [--network regtest|test|test-rehearsal|main]
+                   (after a consensus upgrade whose rules still accept the old chain:
+                   rebuild DIR/chain.redb from a database the previous release wrote,
+                   validating every block; docs/OPERATING.md, "Consensus upgrades")
+    bqpcoin qualify-block [--scenario 256s|192s|fallback|one-time|worst-mix]...
+                   [--dir DIR] [--keep] [--json FILE] [--max-inputs N]
+                   (the launch-hardware gate: build full blocks under mainnet's rules
+                   and time their validation on all cores and on one; docs/MAINNET.md,
+                   "Block capacity". Exits 0 if every full block validates within
+                   60 s on one core, 1 if one doesn't, 3 if there is no verdict)
+
+    Wallet and co-signing (talk to a running node over its RPC; give the
+    node's --datadir, which holds the cookie, and --network if not regtest):
+    bqpcoin wallet create [--scheme S] | restore [--seed-file F] [--keys N] [--scheme S]
+                   | unlock [SECONDS] | lock | rescan [--keys N] | info | address | balance | balances
+                   | unspent | seed
+    bqpcoin send ADDRESS AMOUNT [--fee N]
+    bqpcoin descriptor newkey | import DESCRIPTOR | list | coins
+                   | preimage [--preimage-file F] | preimages | sweep OUTPOINT ADDRESS [--fee N]
+    bqpcoin partial create INPUTS OUTPUTS | sign P | release P INPUT
+                   | combine P P... | decode P | finalize P [--no-broadcast]
+    bqpcoin claim  --snapshot FILE [--key-file F] --to ADDRESS [--fee N]
+                   [--outpoint TXID:VOUT[,...]] [--dry-run]
+    bqpcoin rpc    METHOD [ARG...]          (any method; `rpc help` lists them;
+                                             `-` reads an argument from stdin)
+      common:      [--datadir DIR] [--rpc HOST:PORT] [--network regtest|test|main]
+
+    AMOUNT and --fee N say their unit: coins as a decimal or with bqp (1.5,
+    2.0, 2bqp), or base units with base (2000base; 1 coin = 100000000).
+    A bare whole number such as 2 is refused as ambiguous. P is a partial
+    transaction: hex, @FILE, or - for stdin. INPUTS is JSON
+    [["TXID:INDEX", CLAUSE], ...]; OUTPUTS is JSON [["ADDRESS", N], ...]
+    with N in base units. Secrets are never arguments: a restored
+    seed, a claim's Bitcoin key (WIF or hex) and a hashlock preimage come
+    from the file option or standard input, and passphrases from
+    BQPCOIN_PASSPHRASE or standard input (after the seed or key). With
+    `rpc`, secret parameters must be `-` and are read from standard input.
+    After restoring before the node has synced, `wallet rescan` finds
+    addresses funded in the blocks that arrived since.
+    With --datadir the node serves its RPC (default port: P2P port + 1) and
+    keeps its wallet there, encrypted under the passphrase.
+
+    NODEID is a peer's bqp1… identity address. When given, the peer must
+    prove it holds that identity (defeats man-in-the-middle); without it
+    the identity is learned on first use. With --datadir the chain and the
+    node identity persist across restarts; without it everything is in memory.
+    The UTXO set stays in the database; --utxo-cache (default 190 MiB, about
+    a million outputs; 0 for none) is how much of it the node keeps in memory.
+
+    Peer discovery keeps up to --max-outbound (default 10) outbound peers:
+    8 full-relay and 2 block-relay-only (block-relay-only peers are at most
+    half of N). It also makes a short feeler connection every 2 minutes.
+    --max-outbound 0 disables all automatic connections, feelers included.
+    Peers are dialled from the address book with their identities pinned.
+    --seed adds bootstrap peers; --connect dials a peer immediately. With
+    --datadir the address book and last outbound peers also persist.
+
+    Seeds are the last resort: the last run's outbound peers and the address
+    book are dialled first, and a node that starts knowing peers waits 30 s
+    before using a seed. Without --seed, the network's default seeds are
+    used (identity-pinned; none on regtest, none on main until launch);
+    any --seed replaces them, and --no-default-seeds turns them off. For a
+    private network, pass --no-default-seeds and --connect, with
+    --max-outbound 0 to dial nothing else.
+
+    Networks: regtest (local, trivial PoW), test (the public testnet:
+    mainnet's rules under its own name, genesis and port 19333; BTC claims
+    disabled) and main. Signatures are bound to the network and its
+    genesis, so nothing signed on one is valid on another, or after a
+    testnet reset. --local-peers lets several nodes of a public network run
+    on one machine (loopback addresses allowed, no one-peer-per-network-
+    group rule).
+exit 2
