@@ -20,6 +20,10 @@ permissions:
   id-token: write
 jobs:
   safeguard:
+    # Skipped, not failed, until setup/bootstrap.sh has run and the
+    # repository variables are set: the schedule runs from the moment this
+    # file is on main.
+    if: vars.GCP_PROJECT != '' && vars.GCP_WIF_PROVIDER != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
