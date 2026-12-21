@@ -1,0 +1,17 @@
+name:              bqpcoin-0.1.0-x86_64-linux
+sha256:            50560e99aee2f6d20714d957d84bf168994e4c1a7794e61b1c1e1ef0a16aa441
+commit:            d119bb1f4ffdd550e7a107daecff241cc6601e52
+version:           0.1.0
+source_date_epoch: 1797883534
+rustflags:         -C llvm-args=-enable-shrink-wrap=false (+ path remapping)
+reproduced:        yes (two builds in different directories matched)
+glibc:             2.39
+linker:            GNU ld (GNU Binutils for Ubuntu) 2.42
+cargo:             cargo 1.97.0 (c980f4866 2026-06-30)
+rustc rustc 1.97.0 (2d8144b78 2026-07-07)
+rustc binary: rustc
+rustc commit-hash: 2d8144b7880597b6e6d3dfd63a9a9efae3f533d3
+rustc commit-date: 2026-07-07
+rustc host: x86_64-unknown-linux-gnu
+rustc release: 1.97.0
+rustc LLVM version: 22.1.6
