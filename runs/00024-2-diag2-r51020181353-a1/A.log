@@ -1,0 +1,44 @@
+build d119bb1f4ffdd550e7a107daecff241cc6601e52 rehearsal 50890641130
+total 340
+drwx------  2 bqpcoin bqpcoin   4096 Dec 21 22:06 .
+drwxr-xr-x 44 root    root      4096 Dec 21 20:23 ..
+-rw-rw-r--  1 bqpcoin bqpcoin 318866 Dec 22 09:17 A.node.log
+-rw-rw-r--  1 bqpcoin bqpcoin      5 Dec 21 22:06 A.pid
+-rw-rw-r--  1 bqpcoin bqpcoin   5550 Dec 22 08:40 A.tips.jsonl
+-rw-rw-r--  1 bqpcoin bqpcoin      0 Dec 21 21:53 A.watch.log
+-rw-r--r--  1 bqpcoin bqpcoin     12 Dec 21 20:23 REHEARSAL
+== /var/lib/bqpcoin-evidence/A.node.log
+height     28  tip 9254cf7d76199752…  peers 3 out / 0 in  known 3  mempool 0
+height     28  tip 9254cf7d76199752…  peers 3 out / 0 in  known 3  mempool 0
+height     28  tip 9254cf7d76199752…  peers 3 out / 0 in  known 3  mempool 0
+height     28  tip 9254cf7d76199752…  peers 3 out / 0 in  known 3  mempool 0
+height     28  tip 9254cf7d76199752…  peers 3 out / 0 in  known 3  mempool 0
+height     28  tip 9254cf7d76199752…  peers 3 out / 0 in  known 3  mempool 0
+height     28  tip 9254cf7d76199752…  peers 3 out / 0 in  known 3  mempool 0
+height     28  tip 9254cf7d76199752…  peers 3 out / 0 in  known 3  mempool 0
+height     28  tip 9254cf7d76199752…  peers 3 out / 0 in  known 3  mempool 0
+height     28  tip 9254cf7d76199752…  peers 3 out / 0 in  known 3  mempool 0
+height     28  tip 9254cf7d76199752…  peers 3 out / 0 in  known 3  mempool 0
+height     28  tip 9254cf7d76199752…  peers 3 out / 0 in  known 3  mempool 0
+height     28  tip 9254cf7d76199752…  peers 3 out / 0 in  known 3  mempool 0
+height     28  tip 9254cf7d76199752…  peers 3 out / 0 in  known 3  mempool 0
+height     28  tip 9254cf7d76199752…  peers 3 out / 0 in  known 3  mempool 0
+height     28  tip 9254cf7d76199752…  peers 3 out / 0 in  known 3  mempool 0
+height     28  tip 9254cf7d76199752…  peers 3 out / 0 in  known 3  mempool 0
+height     28  tip 9254cf7d76199752…  peers 3 out / 0 in  known 3  mempool 0
+height     28  tip 9254cf7d76199752…  peers 3 out / 0 in  known 3  mempool 0
+height     28  tip 9254cf7d76199752…  peers 3 out / 0 in  known 3  mempool 0
+height     28  tip 9254cf7d76199752…  peers 3 out / 0 in  known 3  mempool 0
+height     28  tip 9254cf7d76199752…  peers 3 out / 0 in  known 3  mempool 0
+height     28  tip 9254cf7d76199752…  peers 3 out / 0 in  known 3  mempool 0
+height     28  tip 9254cf7d76199752…  peers 3 out / 0 in  known 3  mempool 0
+height     28  tip 9254cf7d76199752…  peers 3 out / 0 in  known 3  mempool 0
+== /var/lib/bqpcoin-evidence/A.watch.log
+    PID     ELAPSED     TIME %CPU COMMAND
+   3240    11:24:36 00:01:07  0.1 python3 /opt/bqpcoin/evidence.py watch --bin /opt/bqpcoin/bqpcoin --datadir /var/lib/bqpcoin-test --network test --name A --out /var/lib/bqpcoin-evidence/A.tips.jsonl
+   5170    11:11:36 11:06:47 99.2 /opt/bqpcoin/bqpcoin node --network test --listen 0.0.0.0:19333 --datadir /var/lib/bqpcoin-test --seed bqp145c83cc69bcc96b7a9b4bcc9cb1cc8928121cd9b18076f5bd78f943aeb407d97a3c7cb2decd992e272aaccd4b0a25f5de533a89fd4e8854adc404fa80de072b404cd389f@35.239.166.39:19333 --mine-to bqp12964323ae9a50cd3c3d53ed29c0d4021a2480a395bf16bdc0a347b5f401f6eb92d3209e95fa8bf684a29057f895e5fca80ed3ce1ce6c2da6c0c31b36279b0f9d3e03b8bf --mine-paused
+ 243117       00:00 00:00:00 44.4 python3 /opt/bqpcoin/run-step
+ 243126       00:00 00:00:00  0.0 bash -c ls -la /var/lib/bqpcoin-evidence/; for f in /var/lib/bqpcoin-evidence/*.log; do echo "== $f"; tail -25 "$f"; done; ps -o pid,etime,time,pcpu,args -u bqpcoin; uptime 
+ 243130       00:00 00:00:00  0.0 ps -o pid,etime,time,pcpu,args -u bqpcoin
+ 09:17:51 up 12:54,  6 users,  load average: 1.14, 1.06, 1.01
+exit 0
