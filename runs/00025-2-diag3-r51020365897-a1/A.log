@@ -1,0 +1,46 @@
+build d119bb1f4ffdd550e7a107daecff241cc6601e52 rehearsal 50890641130
+rpc       127.0.0.1:19334
+network   bqpcoin-testnet-1
+seeds     1 given
+node id   bqp141244a6fceee3b9b71ea2bd2f16ed5f57f83a300aadb686ac8f3149c5fcd30d4026f46ea9a7143144215f5f623f7ecd5ae982f20cb94daa7c6eb6ace1fc0328acc33f696
+listening 0.0.0.0:19333
+datadir   /var/lib/bqpcoin-test
+stopping
+stopped
+rpc       127.0.0.1:19334
+network   bqpcoin-testnet-1
+seeds     1 given
+node id   bqp141244a6fceee3b9b71ea2bd2f16ed5f57f83a300aadb686ac8f3149c5fcd30d4026f46ea9a7143144215f5f623f7ecd5ae982f20cb94daa7c6eb6ace1fc0328acc33f696
+listening 0.0.0.0:19333
+datadir   /var/lib/bqpcoin-test
+==
+{'t': 1797890771.5412009, 'height': 0}
+{'t': 1797891690.6432662, 'height': 1}
+{'t': 1797892789.9821832, 'height': 2}
+{'t': 1797893461.9478025, 'height': 3}
+{'t': 1797894772.5386276, 'height': 4}
+{'t': 1797895862.4529836, 'height': 5}
+{'t': 1797896453.1767495, 'height': 6}
+{'t': 1797898502.323133, 'height': 7}
+{'t': 1797898712.508923, 'height': 8}
+{'t': 1797898887.139555, 'height': 9}
+{'t': 1797899739.0524855, 'height': 10}
+{'t': 1797903390.0139134, 'height': 11}
+{'t': 1797903687.607415, 'height': 12}
+{'t': 1797904883.1344962, 'height': 13}
+{'t': 1797905224.6560774, 'height': 14}
+{'t': 1797905654.085798, 'height': 15}
+{'t': 1797906599.0020926, 'height': 16}
+{'t': 1797907365.2032044, 'height': 17}
+{'t': 1797908490.8307228, 'height': 18}
+{'t': 1797909117.020009, 'height': 19}
+{'t': 1797909660.883985, 'height': 20}
+{'t': 1797911128.179158, 'height': 21}
+{'t': 1797914800.8075366, 'height': 22}
+{'t': 1797916175.8289583, 'height': 23}
+{'t': 1797917703.6720884, 'height': 24}
+{'t': 1797918504.8859236, 'height': 25}
+{'t': 1797918881.8108585, 'height': 26}
+{'t': 1797923320.3481097, 'height': 27}
+{'t': 1797928802.5811696, 'height': 28}
+exit 0
