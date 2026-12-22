@@ -1,0 +1,42 @@
+build d119bb1f4ffdd550e7a107daecff241cc6601e52 rehearsal 50890641130
+top - 07:18:49 up 10:55,  6 users,  load average: 1.00, 1.04, 1.01
+Tasks: 124 total,   1 running, 123 sleeping,   0 stopped,   0 zombie
+%Cpu(s): 54.2 us,  4.2 sy,  0.0 ni, 37.5 id,  0.0 wa,  0.0 hi,  0.0 si,  4.2 st 
+MiB Mem :   7934.2 total,   6593.4 free,    582.2 used,   1004.2 buff/cache     
+MiB Swap:      0.0 total,      0.0 free,      0.0 used.   7352.0 avail Mem 
+
+    PID USER      PR  NI    VIRT    RES    SHR S  %CPU  %MEM     TIME+ COMMAND
+   5170 bqpcoin   20   0  896272  16580   6820 S  90.9   0.2      9,07 bqpcoin
+      1 root      20   0   22672  14132   9796 S   0.0   0.2   0:04.93 systemd
+      2 root      20   0       0      0      0 S   0.0   0.0   0:00.01 kthreadd
+      3 root      20   0       0      0      0 S   0.0   0.0   0:00.00 pool_wo+
+      4 root       0 -20       0      0      0 I   0.0   0.0   0:00.00 kworker+
+2
+{
+  "build_commit": "d119bb1f4ffdd550e7a107daecff241cc6601e52",
+  "chain_id": "d00cc63c139e9c2e291553ad9f4af0f45013f4039ff61e79ffa157e612ed61def570855d8a042e726be654f5939382ef6106e502113c2ddc77f4c68b502c7518",
+  "height": 27,
+  "mempool": 0,
+  "mempool_bytes": 0,
+  "mining_blocks_left": 73,
+  "mining_paused": false,
+  "network": "bqpcoin-testnet-1",
+  "network_id": "adaf9dd366155f6060ef37852e005dde331487ebf6e74b2bc4fbb008161a92410ff8f09abf80b69c7fba243871f08e7fb16add87099a26a7533db1daed1325c0",
+  "next_target": "0014b0bffffffffffffffffffffffffe",
+  "node_id": "bqp141244a6fceee3b9b71ea2bd2f16ed5f57f83a300aadb686ac8f3149c5fcd30d4026f46ea9a7143144215f5f623f7ecd5ae982f20cb94daa7c6eb6ace1fc0328acc33f696",
+  "peers": 3,
+  "snapshot_root": null,
+  "target": "001375effffffffffffffffffffffffe",
+  "tip": "09a48a8cb89b97411c96c0632209f03e18628f209661ab0086c7c48aa919a4d4f24109ee428a1e9fa210b0e6b42593d36ff164456da72b2346e777135e3c2615",
+  "verification_caches": {
+    "claims": 0,
+    "pow": 0,
+    "signatures": 0
+  },
+  "version": "0.1.0",
+  "wallet": {
+    "locked": true
+  }
+}
+error: unknown method `getmininginfo` (try `help`) (code -32601)
+exit 0
