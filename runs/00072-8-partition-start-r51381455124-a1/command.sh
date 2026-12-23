@@ -1,0 +1,5 @@
+case $NODE in
+A) nohup /opt/bqpcoin/bqpcoin node --network test --listen 0.0.0.0:19333 --datadir /var/lib/bqpcoin-test --max-outbound 0 --connect bqp115f76187614d8f494c3a029ceef01da6a5a2d13db59a8a6458029289690b677228a7124899110d27bcfa67d9057324b88c7e2b112a4e6ad60807eb6552749aa56424f1c1@35.205.66.128:19333 --mine-to bqp12964323ae9a50cd3c3d53ed29c0d4021a2480a395bf16bdc0a347b5f401f6eb92d3209e95fa8bf684a29057f895e5fca80ed3ce1ce6c2da6c0c31b36279b0f9d3e03b8bf --mine-paused >> /var/lib/bqpcoin-evidence/A.node.log 2>&1 & echo $! > /var/lib/bqpcoin-evidence/A.pid;;
+C) nohup /opt/bqpcoin/bqpcoin node --network test --listen 0.0.0.0:19333 --datadir /var/lib/bqpcoin-test --max-outbound 0 --connect bqp1877e5270832a96f77b23ca3f38569700eaf503008023518e84ec23793a121d34ffa755770e75aa7012ea99e579aed20b79772ff1e1f0ff80ed0949bc554039cdb73dab0b@35.189.48.81:19333 >> /var/lib/bqpcoin-evidence/C.node.log 2>&1 & echo $! > /var/lib/bqpcoin-evidence/C.pid;;
+esac
+sleep 45; /opt/bqpcoin/bqpcoin rpc getinfo --datadir /var/lib/bqpcoin-test --network test | python3 -c "import json,sys; d=json.load(sys.stdin); print({k:d.get(k) for k in (\"height\",\"peers\",\"mining_paused\")})"
