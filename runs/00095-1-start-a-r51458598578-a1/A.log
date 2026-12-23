@@ -1,0 +1,8 @@
+build 255af57e1b6912955df5a0a2e2b407a462745580 rehearsal 51456822764
+node id   bqp12a7277a95232c6b2ecf339a7c792df8ff058cfc7962b2bad390b0d87e3be4ee0910c50b5812876a75378cec4c5e02a2e4c848f7e52ac63e11824cbaa21907ca4184bff10
+Back up the seed now: with the passphrase-protected wallet file lost, it is the only way to restore the wallet.
+wallet address bqp1fed4e7e63a2572bb029498307de6226464668d3cefd4f33d9d7e9bed26e509303875956c19f0a4bbecfa8f9a00c10bc39a0089f6387765d1748d9965eec94775b0e9ea63
+stopping
+A stopped
+{"network": "bqpcoin-testnet-1", "height": 0, "peers": 0, "build_commit": "255af57e1b6912955df5a0a2e2b407a462745580", "mining_paused": true}
+exit 0
