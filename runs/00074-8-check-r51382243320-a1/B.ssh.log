@@ -1,0 +1,30 @@
+Uploading public SSH key to OS Login for certificate signing.
+Using private SSH key [/home/runner/.ssh/google_compute_engine] and certificate [/home/runner/.ssh/google_compute_engine_cert/bqpcoin-testnet_europe-west1-b_660697210190836857-cert.pub] to log in.
+ERROR: [0] Error during local connection to [stdin]: Error while connecting [4033: 'not authorized'].
+Traceback (most recent call last):
+  File "/opt/hostedtoolcache/gcloud/595.0.0/x64/lib/googlecloudsdk/command_lib/compute/iap_tunnel.py", line 811, in RunReceiveLocalData
+    websocket_conn = self._InitiateConnection(
+        conn,
+    ...<4 lines>...
+        conn_id=conn_id,
+    )
+  File "/opt/hostedtoolcache/gcloud/595.0.0/x64/lib/googlecloudsdk/command_lib/compute/iap_tunnel.py", line 777, in _InitiateConnection
+    new_websocket.InitiateConnection()
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "/opt/hostedtoolcache/gcloud/595.0.0/x64/lib/googlecloudsdk/api_lib/compute/iap_tunnel_websocket.py", line 193, in InitiateConnection
+    self._WaitForOpenOrRaiseError()
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "/opt/hostedtoolcache/gcloud/595.0.0/x64/lib/googlecloudsdk/api_lib/compute/iap_tunnel_websocket.py", line 568, in _WaitForOpenOrRaiseError
+    raise ConnectionCreationError(error_msg)
+googlecloudsdk.api_lib.compute.iap_tunnel_websocket.ConnectionCreationError: Error while connecting [4033: 'not authorized'].
+
+Recommendation: To check for possible causes of SSH connectivity issues and get
+recommendations, rerun the ssh command with the --troubleshoot option.
+
+gcloud compute ssh bqpcoin-test-b --project=bqpcoin-testnet --zone=europe-west1-b --troubleshoot
+
+Or, to investigate an IAP tunneling issue:
+
+gcloud compute ssh bqpcoin-test-b --project=bqpcoin-testnet --zone=europe-west1-b --troubleshoot --tunnel-through-iap
+
+ERROR: (gcloud.compute.ssh) [/usr/bin/ssh] exited with return code [255].
