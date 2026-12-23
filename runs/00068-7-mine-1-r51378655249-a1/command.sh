@@ -1,0 +1,1 @@
+/opt/bqpcoin/bqpcoin rpc setmining true 1 --datadir /var/lib/bqpcoin-test --network test; /opt/bqpcoin/bqpcoin rpc getinfo --datadir /var/lib/bqpcoin-test --network test | python3 -c "import json,sys; d=json.load(sys.stdin); print({k:d.get(k) for k in (\"height\",\"peers\")})"; date -u +%FT%TZ
