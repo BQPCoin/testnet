@@ -1,0 +1,4 @@
+nohup python3 /opt/bqpcoin/evidence.py watch --bin /opt/bqpcoin/bqpcoin --datadir /var/lib/bqpcoin-test --network test --name D --out /var/lib/bqpcoin-evidence/D.tips.jsonl > /var/lib/bqpcoin-evidence/D.watch.log 2>&1 &
+nohup /opt/bqpcoin/bqpcoin node --network test --listen 0.0.0.0:19333 --datadir /var/lib/bqpcoin-test --seed bqp145c83cc69bcc96b7a9b4bcc9cb1cc8928121cd9b18076f5bd78f943aeb407d97a3c7cb2decd992e272aaccd4b0a25f5de533a89fd4e8854adc404fa80de072b404cd389f@35.239.166.39:19333 >> /var/lib/bqpcoin-evidence/D.node.log 2>&1 & echo $! > /var/lib/bqpcoin-evidence/D.pid
+sleep 60; grep -m1 "^node id" /var/lib/bqpcoin-evidence/D.node.log
+/opt/bqpcoin/bqpcoin rpc getinfo --datadir /var/lib/bqpcoin-test --network test | python3 -c "import json,sys; d=json.load(sys.stdin); print({k:d.get(k) for k in (\"height\",\"peers\")})"
