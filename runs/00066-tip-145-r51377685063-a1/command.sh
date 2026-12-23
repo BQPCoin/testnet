@@ -1,0 +1,2 @@
+python3 /opt/bqpcoin/evidence.py checkpoint --bin /opt/bqpcoin/bqpcoin --datadir /var/lib/bqpcoin-test --network test --name $NODE --label tip-145 --out /var/lib/bqpcoin-evidence/$NODE.checkpoints.jsonl --pid "$(cat /var/lib/bqpcoin-evidence/$NODE.pid)"
+python3 /opt/bqpcoin/evidence.py collect --bin /opt/bqpcoin/bqpcoin --datadir /var/lib/bqpcoin-test --network test --name $NODE --out /var/lib/bqpcoin-evidence/$NODE.seed-loss.json --pid "$(cat /var/lib/bqpcoin-evidence/$NODE.pid)"; ls -la /var/lib/bqpcoin-evidence/$NODE.seed-loss.json

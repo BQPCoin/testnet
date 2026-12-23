@@ -1,0 +1,5 @@
+build d119bb1f4ffdd550e7a107daecff241cc6601e52 rehearsal 50890641130
+S at tip-145: height 145, tip d090540e06698e8f…, digest 475f5f4851717279…
+S: height 145, 146 headers -> /var/lib/bqpcoin-evidence/S.seed-loss.json
+-rw-rw-r-- 1 bqpcoin bqpcoin 62310 Dec 23 16:09 /var/lib/bqpcoin-evidence/S.seed-loss.json
+exit 0
