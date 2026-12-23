@@ -1,0 +1,9 @@
+build d119bb1f4ffdd550e7a107daecff241cc6601e52 rehearsal 50890641130
+{'height': 100, 'peers': 4, 'tip': '99f0cfe0641e19b13e2c1c2db7710ce9e6aac67c0b640a725b82cf832f133105c75db897a47d4b3a6b954d4434798ecd692aba6bd9cd8101c7b71841174773d5', 'best_hash': None}
+height      0  tip 0e287af64fae7aec…  peers 1 out / 3 in  known 4  mempool 0
+height      0  tip 0e287af64fae7aec…  peers 1 out / 3 in  known 4  mempool 0
+height      0  tip 0e287af64fae7aec…  peers 1 out / 3 in  known 4  mempool 0
+height    100  tip 99f0cfe0641e19b1…  peers 1 out / 3 in  known 4  mempool 0
+height    100  tip 99f0cfe0641e19b1…  peers 1 out / 3 in  known 4  mempool 0
+2026-12-23T08:09:05Z
+exit 0
