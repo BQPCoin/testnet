@@ -1,0 +1,28 @@
+{
+  "commit": "255af57e1b6912955df5a0a2e2b407a462745580",
+  "network": "test",
+  "port": 19333,
+  "bin": "/opt/bqpcoin/bqpcoin",
+  "evidence_script": "/opt/bqpcoin/evidence.py",
+  "datadir": "/var/lib/bqpcoin-test",
+  "evidence_dir": "/var/lib/bqpcoin-evidence",
+  "hosts": {
+    "S": {
+      "address": "35.239.166.39"
+    },
+    "A": {
+      "address": "35.227.26.126"
+    },
+    "B": {
+      "address": "35.205.66.128"
+    },
+    "C": {
+      "address": "35.229.138.151"
+    },
+    "D": {
+      "address": "35.189.48.81"
+    }
+  },
+  "node_ids": {},
+  "wallets": {}
+}
