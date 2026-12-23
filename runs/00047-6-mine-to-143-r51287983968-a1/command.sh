@@ -1,0 +1,1 @@
+H=$(/opt/bqpcoin/bqpcoin rpc getinfo --datadir /var/lib/bqpcoin-test --network test | python3 -c "import json,sys; print(json.load(sys.stdin)[\"height\"])"); echo "H=$H"; /opt/bqpcoin/bqpcoin rpc setmining true $((143 - H)) --datadir /var/lib/bqpcoin-test --network test; date -u +%FT%TZ
