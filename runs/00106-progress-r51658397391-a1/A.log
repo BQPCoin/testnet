@@ -1,0 +1,7 @@
+build 255af57e1b6912955df5a0a2e2b407a462745580 rehearsal 51456822764
+{"height": 57, "peers": 3, "mempool": 0, "mining_paused": false, "mining_blocks_left": 43, "next_target": "001d40bffffffffffffffffffffffffe", "chain_work": "168415"}
+height     57  tip 70ae9b0a8015865c…  peers 2 out / 1 in  known 3  mempool 0
+99.6    21:07:31
+0
+2026-12-24T20:06:39Z
+exit 0
