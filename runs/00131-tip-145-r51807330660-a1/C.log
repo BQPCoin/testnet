@@ -1,0 +1,4 @@
+build 255af57e1b6912955df5a0a2e2b407a462745580 rehearsal 51456822764
+C at tip-145: height 145, tip bc1712ab14c359dd…, digest 475bbcbaec979745…
+C: height 145, 146 headers -> /var/lib/bqpcoin-evidence/C.seed-loss.json
+exit 0
