@@ -1,0 +1,8 @@
+build 255af57e1b6912955df5a0a2e2b407a462745580 rehearsal 51456822764
+{
+  "confirmed": 500000000000,
+  "immature": 495000000000,
+  "reserved": 0,
+  "spendable": 5000000000
+}
+exit 0
