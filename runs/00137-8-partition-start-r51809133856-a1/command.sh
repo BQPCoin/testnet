@@ -1,0 +1,8 @@
+ready() { for i in $(seq 90); do /opt/bqpcoin/bqpcoin rpc getinfo --datadir /var/lib/bqpcoin-test --network test >/dev/null 2>&1 && return 0; sleep 2; done; echo "RPC never came up"; return 1; }
+case $NODE in
+A) nohup /opt/bqpcoin/bqpcoin node --network test --listen 0.0.0.0:19333 --datadir /var/lib/bqpcoin-test --min-chain-work 0 --max-outbound 0 --connect bqp1a1158045cd36b8fa68c11111a3774bb73379a3b9e53b4aa3a3d3146254daba8fa7cf0348004d33c0796793d72ba7d2389a3595798b4d9c79402e6814ea2b3f2f80d796b3@35.205.66.128:19333 --mine-to bqp1fed4e7e63a2572bb029498307de6226464668d3cefd4f33d9d7e9bed26e509303875956c19f0a4bbecfa8f9a00c10bc39a0089f6387765d1748d9965eec94775b0e9ea63 --mine-paused >> /var/lib/bqpcoin-evidence/A.node.log 2>&1 & echo $! > /var/lib/bqpcoin-evidence/A.pid;;
+C) nohup /opt/bqpcoin/bqpcoin node --network test --listen 0.0.0.0:19333 --datadir /var/lib/bqpcoin-test --min-chain-work 0 --max-outbound 0 --connect bqp1689ca1bfbce0e6316dab47a253c4d57a0b9102f033288818b3963801a21c44873106bc46a20aaa0761cd43bd22d4d49f6198268d1576cc5f5240e46eb7ff8300894888c2@35.189.48.81:19333 >> /var/lib/bqpcoin-evidence/C.node.log 2>&1 & echo $! > /var/lib/bqpcoin-evidence/C.pid;;
+esac
+ready || exit 1
+for i in $(seq 60); do p=$(/opt/bqpcoin/bqpcoin rpc getinfo --datadir /var/lib/bqpcoin-test --network test | python3 -c "import json,sys; print(json.load(sys.stdin)['peers'])"); [ "$p" -ge 1 ] && break; sleep 2; done
+/opt/bqpcoin/bqpcoin rpc getinfo --datadir /var/lib/bqpcoin-test --network test | python3 -c "import json,sys; d=json.load(sys.stdin); print(json.dumps({k: d.get(k) for k in ('height', 'peers', 'mining_paused')}))"
