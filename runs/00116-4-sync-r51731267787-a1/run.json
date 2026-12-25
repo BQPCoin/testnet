@@ -1,0 +1,10 @@
+{
+  "workflow": "run",
+  "run_id": "51731267787",
+  "run_attempt": "1",
+  "testnet_commit": "36bdc8730255d8601d0dae21b231f0189a1ee17f",
+  "build_commit": "",
+  "rehearsal": "",
+  "hosts": "D",
+  "recorded_at": "2026-12-25T05:22:45Z"
+}
