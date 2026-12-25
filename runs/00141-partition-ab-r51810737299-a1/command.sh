@@ -1,0 +1,3 @@
+python3 /opt/bqpcoin/evidence.py checkpoint --bin /opt/bqpcoin/bqpcoin --datadir /var/lib/bqpcoin-test --network test --name $NODE --label partition-ab --out /var/lib/bqpcoin-evidence/$NODE.checkpoints.jsonl --pid "$(cat /var/lib/bqpcoin-evidence/$NODE.pid)"
+echo "mempool $(/opt/bqpcoin/bqpcoin rpc getrawmempool --datadir /var/lib/bqpcoin-test --network test | tr -d ' \n')"
+if [ $NODE = A ]; then /opt/bqpcoin/bqpcoin wallet unspent --datadir /var/lib/bqpcoin-test --network test | grep -c 638ab3b063c1d2f08eaddcf58629496b9fd8aac66a254aa5cf307f940d3d4b5ea4dd1b35b7a009f2418102913640be2a30d2b654ae66c0aa3694b7d28ac4112b ; fi
