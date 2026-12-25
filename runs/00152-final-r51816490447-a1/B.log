@@ -1,0 +1,4 @@
+build 255af57e1b6912955df5a0a2e2b407a462745580 rehearsal 51456822764
+B at final: height 150, tip a357feea72b7ae78…, digest 1037c89af764edd8…
+B: height 150, 151 headers -> /var/lib/bqpcoin-evidence/B.json
+exit 0
