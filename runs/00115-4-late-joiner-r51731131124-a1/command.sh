@@ -1,0 +1,4 @@
+nohup python3 /opt/bqpcoin/evidence.py watch --bin /opt/bqpcoin/bqpcoin --datadir /var/lib/bqpcoin-test --network test --name $NODE --out /var/lib/bqpcoin-evidence/$NODE.tips.jsonl > /var/lib/bqpcoin-evidence/$NODE.watch.log 2>&1 & W=$!
+sleep 3; if kill -0 $W; then echo "watcher running"; else exit 1; fi
+nohup /opt/bqpcoin/bqpcoin node --network test --listen 0.0.0.0:19333 --datadir /var/lib/bqpcoin-test --min-chain-work 0 --seed bqp19ae6118f9db03c3a352a4369b4110a38534e1d0002016656c8e9d73d8c8fad7fe81620f0eaf3d488fbd933f001371045dfa94642d5079b98ac221bc34f103b3736690c35@35.239.166.39:19333 >> /var/lib/bqpcoin-evidence/D.node.log 2>&1 & echo $! > /var/lib/bqpcoin-evidence/D.pid
+for i in $(seq 60); do grep -q "^node id" /var/lib/bqpcoin-evidence/D.node.log && break; sleep 2; done; grep -m1 "^node id" /var/lib/bqpcoin-evidence/D.node.log
