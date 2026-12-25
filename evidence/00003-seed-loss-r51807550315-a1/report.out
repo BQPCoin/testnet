@@ -1,0 +1,60 @@
+# Evidence report: S, A, B, C, D
+
+## Identity
+
+- ok: names nonempty and distinct: ['S', 'A', 'B', 'C', 'D']
+- ok: node IDs distinct (one capture per node)
+- ok: network the same on every node: `bqpcoin-testnet-1`
+- ok: chain_id the same on every node: `d00cc63c139e9c2e291553ad9f4af0f45013f4039ff61e79ffa157e612ed61def570855d8a042e726be654f5939382ef6106e502113c2ddc77f4c68b502c7518`
+- ok: network_id the same on every node: `adaf9dd366155f6060ef37852e005dde331487ebf6e74b2bc4fbb008161a92410ff8f09abf80b69c7fba243871f08e7fb16add87099a26a7533db1daed1325c0`
+- ok: build_commit the same on every node: `255af57e1b6912955df5a0a2e2b407a462745580`
+- ok: version the same on every node: `0.1.0-rc.1`
+- ok: every node runs the release candidate's build commit `255af57e1b6912955df5a0a2e2b407a462745580`
+- ok: every node on `bqpcoin-testnet-1`
+- ok: captures of exactly S, A, B, C, D
+
+## Final state
+
+- ok: one height, tip and UTXO digest: 145 `bc1712ab14c359dd…` `475bbcbaec979745…`
+- ok: S: headers 0..145, in order, linked, ending at its tip
+- ok: A: headers 0..145, in order, linked, ending at its tip
+- ok: B: headers 0..145, in order, linked, ending at its tip
+- ok: C: headers 0..145, in order, linked, ending at its tip
+- ok: D: headers 0..145, in order, linked, ending at its tip
+- ok: headers 0..145 identical on every node
+
+## Targets (recomputed from header timestamps)
+
+| Height | Parent behind schedule | Target | Match |
+|---:|---:|---|---|
+| 1 | 0 s | `000fffffffffffffffffffffffffffff` | yes |
+| 144 | 52490 s | `0025253ffffffffffffffffffffffffd` | yes |
+| 145 | 55263 s | `0026d57ffffffffffffffffffffffffd` | yes |
+- ok: every block's target matches ASERT (145 blocks)
+
+## Wallets
+
+- ok: A: its loaded wallet's balances were recorded
+- ok: C: its loaded wallet's balances were recorded
+| Node | Confirmed | Spendable | Immature | Reserved | Policy (spendable/locked/needs others/reserved) |
+|---|---:|---:|---:|---:|---|
+| S | (no wallet) | | | | |
+| A | 724800000000 | 229799990000 | 495000010000 | 0 | 0/0/0/0 |
+| B | (no wallet) | | | | |
+| C | 200000000 | 200000000 | 0 | 0 | 0/0/0/0 |
+| D | (no wallet) | | | | |
+- ok: A: confirmed = spendable + immature + reserved = balance
+- ok: C: confirmed = spendable + immature + reserved = balance
+
+## Memory and caches
+
+| Node | Peak (VmHWM) | Current (VmRSS) | Verification caches |
+|---|---:|---:|---|
+| S | 17.3 MiB | 17.3 MiB | {'claims': 0, 'pow': 0, 'signatures': 1} |
+| A | 80.2 MiB | 17.2 MiB | {'claims': 0, 'pow': 0, 'signatures': 1} |
+| B | 17.4 MiB | 17.4 MiB | {'claims': 0, 'pow': 0, 'signatures': 1} |
+| C | 71.4 MiB | 17.9 MiB | {'claims': 0, 'pow': 0, 'signatures': 1} |
+| D | 25.9 MiB | 25.9 MiB | {'claims': 0, 'pow': 0, 'signatures': 1} |
+
+**All checks passed.**
+
