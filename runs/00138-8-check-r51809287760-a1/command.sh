@@ -1,0 +1,2 @@
+for i in $(seq 60); do p=$(/opt/bqpcoin/bqpcoin rpc getinfo --datadir /var/lib/bqpcoin-test --network test | python3 -c "import json,sys; print(json.load(sys.stdin)['peers'])"); [ "$p" -ge 1 ] && break; sleep 2; done
+/opt/bqpcoin/bqpcoin rpc getinfo --datadir /var/lib/bqpcoin-test --network test | python3 -c "import json,sys; d=json.load(sys.stdin); print(json.dumps({k: d.get(k) for k in ('height', 'peers', 'mempool')}))"
