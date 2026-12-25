@@ -1,0 +1,2 @@
+python3 /opt/bqpcoin/evidence.py checkpoint --bin /opt/bqpcoin/bqpcoin --datadir /var/lib/bqpcoin-test --network test --name $NODE --label tip-143 --out /var/lib/bqpcoin-evidence/$NODE.checkpoints.jsonl --pid "$(cat /var/lib/bqpcoin-evidence/$NODE.pid)"
+tail -1 /var/lib/bqpcoin-evidence/$NODE.checkpoints.jsonl | python3 -c "import json,sys; d=json.load(sys.stdin); print('next_target', d.get('next_target'))"

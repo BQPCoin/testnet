@@ -1,0 +1,6 @@
+Uploading public SSH key to OS Login for certificate signing.
+Using private SSH key [/home/runner/.ssh/google_compute_engine] and certificate [/home/runner/.ssh/google_compute_engine_cert/bqpcoin-testnet_europe-west1-b_5983723365813317946-cert.pub] to log in.
+Deleted temporary OS Login SSH certificate [/home/runner/.ssh/google_compute_engine_cert/bqpcoin-testnet_europe-west1-b_5983723365813317946-cert.pub].
+Uploading public SSH key to OS Login for certificate signing.
+Using private SSH key [/home/runner/.ssh/google_compute_engine] and certificate [/home/runner/.ssh/google_compute_engine_cert/bqpcoin-testnet_europe-west1-b_5983723365813317946-cert.pub] to log in.
+Deleted temporary OS Login SSH certificate [/home/runner/.ssh/google_compute_engine_cert/bqpcoin-testnet_europe-west1-b_5983723365813317946-cert.pub].
