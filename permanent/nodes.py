@@ -30,8 +30,8 @@ def load(path=FILE):
     alerts = d['alerts']
     if not (type(alerts['hours_without_block']) in (int, float) and alerts['hours_without_block'] > 0):
         raise ValueError('alerts.hours_without_block: not a positive number')
-    if not (type(alerts['disk_percent']) is int and 1 <= alerts['disk_percent'] <= 99):
-        raise ValueError('alerts.disk_percent: not a whole number from 1 to 99')
+    if type(alerts['disk_percent']) is not int or alerts['disk_percent'] not in range(10, 100, 10):
+        raise ValueError('alerts.disk_percent: not one of 10, 20 ... 90, the steps that a status page gives it in')
     seen = set()
     for i, n in enumerate(d['nodes']):
         if set(n) != {'name', 'host', 'port', 'node_id'}:

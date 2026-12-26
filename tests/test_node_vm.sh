@@ -72,6 +72,7 @@ done
 [ "$(page | field version)" = 0.1.0-rc.1 ] && ok "  ...and the version" || bad "version: $(page | field version)"
 id=$(page | field node_id)
 contains "setup prints the node ID" "$out" "\"node_id\": \"$id\""
+[ "$(page | field no_peers_since)" != None ] && ok "a node without peers says since when" || bad "no no_peers_since: $(page)"
 check "the hourly check accepts the status page" env PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$tmp/permanent" python3 -c 'import watch; watch.fetch("127.0.0.1")'
 check "systemd finds nothing wrong with the units" systemd-analyze verify "${units[@]/#//etc/systemd/system/}"
 

@@ -79,9 +79,10 @@ To join before a release has these nodes as default seeds, pass each one to
 
 A node's address is public, as every node's is that others connect to. Its
 status page, `http://HOST:19335/`, shows anyone its version, node ID, height
-and latest blocks, how many peers it has (not who they are) and how full its
-disk is. The hourly check needs that page. It shows a file that is written
-every minute, and has no access to the node or its data.
+and latest blocks, how many peers it has (not who they are) or since when it
+has none, and how full its disk is, in steps of 10%. The hourly check needs
+that page. It shows a file that is written every minute, and has no access
+to the node or its data.
 
 ### When the hourly check opens an issue
 
@@ -89,19 +90,22 @@ The `watch` workflow checks every node in `permanent/nodes.json`, from
 GitHub. While something is wrong there is one open issue about it. It gets a
 comment when that changes, and is closed when nothing is wrong. To get it by
 e-mail, watch this repository (Watch → Custom → Issues). The two limits, on
-hours without a block and on disk use, are in `nodes.json`. GitHub may run
-the check late, and suspends it after 60 days without activity here, as it
-does the safeguard (below).
+hours without a block and on disk use (a multiple of 10%), are in
+`nodes.json`. GitHub may run the check late, and suspends it after 60 days
+without activity here, as it does the safeguard (below).
 
 | It says | What to do |
 |---|---|
-| a node is down, or a port or the status page doesn't answer | Check that the server runs and that its provider's firewall lets TCP 19333 and 19335 in. On it: `systemctl status bqpcoin bqpcoin-status` and `journalctl -u bqpcoin -n 50` |
-| a disk is N% full | Give the server a bigger disk before this one fills. There's another comment at every further 10%. Full blocks take 2.25 GiB a day, so a sudden rise means someone is filling them |
+| a node is down, or its peer port doesn't answer | Check that the server runs and that its provider's firewall lets TCP 19333 and 19335 in. On it: `systemctl status bqpcoin bqpcoin-status` and `journalctl -u bqpcoin -n 50` |
+| a status page gives no valid status | The same, if the page doesn't answer. If it does, its status isn't one the check knows, or its latest blocks don't lead up to its tip: run `git pull && sudo permanent/setup-node.sh` on the server |
+| a disk is at least N% full | Give the server a bigger disk before this one fills. There's another comment at every further 10%. Full blocks take 2.25 GiB a day, so a sudden rise means someone is filling them |
 | a node can't store blocks | The disk is full, or failing (`df -h /var/lib/bqpcoin`, `dmesg`). A node on a full disk is restarted by itself, within about ten minutes, once 256 MiB are free |
 | a node isn't running, or doesn't answer | On the server: `journalctl -u bqpcoin -n 50` |
 | a status is old | On the server: `journalctl -u bqpcoin-health -n 50` and `systemctl status bqpcoin-health.timer` |
 | a node ID isn't the one in `nodes.json` | The node lost its `identity.key` and made a new one. On the server, delete `/var/lib/bqpcoin/identity.key` and run `sudo permanent/setup-node.sh --identity FILE` with the saved one |
+| a node has had no peers for N min | It reaches no other node, nor they it. Check that the others are up, that the server can connect out, and that `git pull && sudo permanent/setup-node.sh` was run on it since they were added to `nodes.json` |
 | a node is behind | Nothing if it was just set up or restarted: it is catching up. Otherwise see its log, and whether its status page shows any peers |
+| a chain wasn't compared | The node's status shows too few blocks: run `git pull && sudo permanent/setup-node.sh` on its server |
 | the nodes are on different chains | They can't reach each other, or run releases with different rules: compare `peers` and `version` on their status pages |
 | no block | Nobody is mining, or no miner reaches the nodes |
 | two nodes are in one network | Move one to a server whose address is in another /16 |
@@ -296,9 +300,14 @@ Run everything else locally with `tests/run.sh`. The suite covers:
   release: a wrong download refused, a second run that changes nothing, a
   killed node and one whose chain store failed (both restarted), and a saved
   identity restored on a new server;
+* what a node says of itself: blocks that lead up to its tip, also when it
+  changes chains between two questions, its disk use in steps of 10%, and
+  since when it has had no peers;
 * the hourly check, against stand-in nodes: each problem it knows, no alarm
-  for ordinary differences between nodes, one issue that is commented on only
-  when something changes, and nothing from a status page repeated unchecked;
+  for ordinary differences between nodes, a status without the node's latest
+  blocks (which never counts as agreement), one issue that is commented on
+  only when something changes, and nothing from a status page repeated
+  unchecked;
 * the teardown: a failed lookup tried again and then an error, and one VM's
   failure not sparing the others;
 * the VM, on a stand-in run as root: the boot script, the command

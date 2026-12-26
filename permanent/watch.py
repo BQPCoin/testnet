@@ -25,6 +25,7 @@ TRIES = 3
 PAUSE = float(os.environ.get('WATCH_PAUSE', 20))
 STATUS_PORT = 19335
 STALE = 600    # seconds: the status is written every minute
+ALONE = 1800   # seconds without a peer: a node that starts finds one sooner
 BEHIND = 3     # blocks: fewer are the ordinary lag, or two blocks found at once
 MARK = 'permanent-testnet-watch'
 BOT = 'github-actions[bot]'
@@ -34,23 +35,32 @@ GUIDE = 'README.md#when-the-hourly-check-opens-an-issue'
 def checked(s):
     """S, if it is a status as permanent/health writes them. A status comes
     from a public page and ends up in a public issue, so nothing else of it
-    is used: ValueError."""
+    is used: ValueError. Its latest blocks must run up to its tip without a
+    gap, or it says nothing certain about the chain it is on."""
     def need(ok):
         if not ok:
             raise ValueError('not a status')
 
     def number(v):
         need(type(v) is int and 0 <= v < 1 << 53)
+
+    def block(v):
+        need(isinstance(v, str) and re.fullmatch(r'[0-9a-f]{128}', v))
     need(isinstance(s, dict) and s.get('node') in ('ok', 'no answer', 'storage failed'))
-    for field in ('time', 'disk_used_percent', 'disk_free_mib'):
-        number(s.get(field))
+    number(s.get('time'))
+    number(s.get('disk_used_percent'))
+    if 'no_peers_since' in s:
+        number(s['no_peers_since'])
     if s['node'] == 'ok' or 'height' in s:
         number(s.get('height'))
         number(s.get('tip_time'))
         need(nodes.node_id_ok(s.get('node_id')))
-        need(isinstance(s.get('recent'), dict))
-        need(all(re.fullmatch(r'[0-9]{1,16}', h) and re.fullmatch(r'[0-9a-f]{128}', str(b))
-                 for h, b in s['recent'].items()))
+        block(s.get('tip'))
+        recent, top = s.get('recent'), s['height']
+        need(isinstance(recent, dict) and recent.get(str(top)) == s['tip'])
+        need(set(recent) == {str(h) for h in range(top + 1 - len(recent), top + 1)})
+        for b in recent.values():
+            block(b)
     return s
 
 
@@ -121,15 +131,17 @@ def problems(config, seen, now):
         if not port:
             wrong('port', f"{name}'s peer port, TCP {node['port']}, doesn't answer")
         if s is None:
-            wrong('page', f"{name}'s status page, TCP {STATUS_PORT}, gives no status: its disk and chain are unchecked")
+            wrong('page', f"{name}'s status page, TCP {STATUS_PORT}, gives no valid status: its disk and chain are unchecked")
             continue
         if now - s['time'] > STALE:
             wrong('stale', f"{name}'s status is {duration(now - s['time'])} old: its disk and chain are unchecked")
             continue
         if s['disk_used_percent'] >= limit:
             # A new key, so a new comment, at every further ten percent.
-            wrong(f"disk {(s['disk_used_percent'] - limit) // 10}",
-                  f"{name}'s disk is {s['disk_used_percent']}% full, with {s['disk_free_mib'] / 1024:.1f} GiB free")
+            wrong(f"disk {s['disk_used_percent']}", f"{name}'s disk is at least {s['disk_used_percent']}% full")
+        alone = now - s.get('no_peers_since', now)
+        if alone > ALONE:
+            wrong('peers', f'{name} has had no peers for {duration(alone)}')
         if s['node'] == 'storage failed':
             wrong('storage', f"{name}'s node can't store blocks: its disk is full or failing")
         elif s['node'] == 'no answer':
@@ -155,6 +167,8 @@ def problems(config, seen, now):
     for name, s in near.items():
         if at in s['recent']:
             sides.setdefault(s['recent'][at], []).append(name)
+        else:
+            found.append((f'{name} blocks', f"{name}'s status doesn't show its block at height {at}: its chain wasn't compared"))
     if len(sides) > 1:
         found.insert(0, ('split', f'The nodes are on different chains at height {at}: '
                          + '; '.join(f'{listed(names)} on {block[:16]}…' for block, names in sides.items())))
@@ -216,7 +230,7 @@ def main():
     now = time.time()
     for node, (_, port, s) in zip(config['nodes'], seen):
         print(f"{node['name']}: peer port {'open' if port else 'CLOSED'}, "
-              + (f"node {s['node']}, height {s.get('height', '?')}, disk {s['disk_used_percent']}% used" if s else 'no status'))
+              + (f"node {s['node']}, height {s.get('height', '?')}, disk at least {s['disk_used_percent']}% full" if s else 'no valid status'))
     found = problems(config, seen, now)
     print('\n'.join(f'PROBLEM: {text}' for _, text in found)
           or ('nothing is wrong' if config['nodes'] else 'permanent/nodes.json lists no nodes yet'))

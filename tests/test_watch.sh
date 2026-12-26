@@ -36,14 +36,14 @@ start() {
     for _ in $(seq 100); do [ -e "$tmp/nodes/$1.json.up" ] && return; sleep 0.05; done
     bad "stand-in node $1 didn't start"
 }
-# status N [CHANGES]: writes node N's status: a healthy node at height 100,
-# with CHANGES, a Python expression for a dict (time: seconds from now;
-# chain: a letter and the height it splits off at).
+# status N [CHANGES] [CODE]: writes node N's status: a healthy node at height
+# 100, with CHANGES, a Python expression for a dict (time: seconds from now;
+# chain: a letter and the height it splits off at), then changed by CODE,
+# which finds it in s.
 cat > "$tmp/status.py" <<'PY'
 import hashlib, json, sys, time
 n, out, change = int(sys.argv[1]), sys.argv[2], eval(sys.argv[3])
-s = {'time': 0, 'node': 'ok', 'disk_used_percent': 40, 'disk_free_mib': 15000, 'node_id': '',
-     'height': 100, 'tip_time': -300, 'chain': ('a', 0)}
+s = {'time': 0, 'node': 'ok', 'disk_used_percent': 40, 'node_id': '', 'height': 100, 'tip_time': -300, 'chain': ('a', 0)}
 s.update(change)
 tag = b'BQPCOIN/address-checksum/v1'
 raw = bytes([s.pop('id', n)]) * 64
@@ -51,11 +51,13 @@ s['node_id'] = 'bqp1' + (raw + hashlib.shake_256(bytes([len(tag)]) + tag + raw).
 side, since = s.pop('chain')
 block = lambda h: hashlib.shake_256(f'{side if h >= since else "a"}{h}'.encode()).hexdigest(64)
 s['recent'] = {str(h): block(h) for h in range(max(0, s['height'] - 11), s['height'] + 1)}
+s['tip'] = block(s['height'])
 s['time'] = int(time.time()) + s['time']
 s['tip_time'] = int(time.time()) + s['tip_time']
+exec(sys.argv[4])
 json.dump(s, open(out, 'w'))
 PY
-status() { python3 "$tmp/status.py" "$1" "$tmp/nodes/$1.json" "${2:-{\}}"; }
+status() { python3 "$tmp/status.py" "$1" "$tmp/nodes/$1.json" "${2:-{\}}" "${3:-}"; }
 id() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["node_id"])' "$tmp/nodes/$1.json"; }
 for n in 1 2 3; do status $n; ids[n]=$(id $n); done
 # list NAME=HOST...: nodes.json with those nodes (N of seedN gives its ID).
@@ -109,12 +111,12 @@ list; quiet "no nodes yet: nothing to say"
 three; for n in 1 2 3; do start $n; done
 quiet "three healthy nodes: nothing to say"
 
-status 1 "{'disk_used_percent': 72, 'disk_free_mib': 6963}"
-opens "a disk at 72%: an issue" "Permanent testnet: seed1's disk is 72% full, with 6.8 GiB free"
+status 1 "{'disk_used_percent': 60}"; quiet "a disk below the limit: nothing to say"
+status 1 "{'disk_used_percent': 70}"
+opens "  ...at the limit: an issue" "Permanent testnet: seed1's disk is at least 70% full\""
 quiet "  ...and an hour later, nothing new"
-status 1 "{'disk_used_percent': 79}"; quiet "  ...nor at 79%"
-status 1 "{'disk_used_percent': 81, 'disk_free_mib': 4000}"; watch > /dev/null
-contains "  ...but a comment at 81%" "$(calls)" "POST issues/1/comments"
+status 1 "{'disk_used_percent': 80}"; watch > /dev/null
+contains "  ...but a comment at 80%" "$(calls)" "POST issues/1/comments"
 stop 2; watch > /dev/null
 contains "a node down as well: a comment" "$(calls)" "seed2 is down: neither its peer port nor its status page answers"
 quiet "  ...once"
@@ -127,18 +129,18 @@ contains "the next problem: a new issue" "$(calls)" "POST issues {"
 start 3
 
 start 1 page; opens "a closed peer port" "seed1's peer port, TCP 19333, doesn't answer"
-start 1 peer; opens "no status page" "seed1's status page, TCP 19335, gives no status"
+start 1 peer; opens "no status page" "seed1's status page, TCP 19335, gives no valid status"
 start 1
 status 1 "{'time': -3700}"; opens "a status an hour old" "seed1's status is 1 h 1 min old"
 status 1 "{'node': 'storage failed'}"; opens "a failed store" "seed1's node can't store blocks"
-echo "{\"time\": $(date +%s), \"node\": \"no answer\", \"disk_used_percent\": 40, \"disk_free_mib\": 9}" > "$tmp/nodes/1.json"
+echo "{\"time\": $(date +%s), \"node\": \"no answer\", \"disk_used_percent\": 40}" > "$tmp/nodes/1.json"
 opens "a node that doesn't answer" "seed1's node isn't running, or doesn't answer"
 status 1 "{'id': 9}"; opens "another identity" "seed1's node ID isn't the one in nodes.json"
-echo '{"node": "starting"}' > "$tmp/nodes/1.json"; opens "a status that isn't there yet" "seed1's status page, TCP 19335, gives no status"
-status 1 "{'node': 'ok @everyone'}"; opens "a state there is no such thing as" "seed1's status page, TCP 19335, gives no status"
+echo '{"node": "starting"}' > "$tmp/nodes/1.json"; opens "a status that isn't there yet" "seed1's status page, TCP 19335, gives no valid status"
+status 1 "{'node': 'ok @everyone'}"; opens "a state there is no such thing as" "seed1's status page, TCP 19335, gives no valid status"
 for junk in '<b>@everyone</b>' '[[[[' "{\"time\": 1, \"node\": \"ok\", \"disk_used_percent\": \"@everyone\"}"; do
     echo "$junk" > "$tmp/nodes/1.json"
-    opens "what isn't a status: $junk" "seed1's status page, TCP 19335, gives no status"
+    opens "what isn't a status: $junk" "seed1's status page, TCP 19335, gives no valid status"
     lacks "  ...isn't repeated" "$(calls)" everyone
 done
 
@@ -151,7 +153,31 @@ status 3 "{'height': 97}"; quiet "three blocks behind: nothing to say"
 status 3 "{'height': 95}"; opens "five behind" "seed3 is 5 blocks behind"
 status 3 "{'height': 101, 'chain': ('b', 99)}"; clean; quiet "different last blocks: nothing to say"
 status 3 "{'height': 98, 'chain': ('b', 90)}"; opens "different older blocks" "The nodes are on different chains at height 95: seed1 and seed2 on "
-status 3
+# Without every node's block at that height nothing was compared: that is no
+# all-clear, least of all for an open issue.
+# unsure DESCRIPTION CODE TEXT: node 3's status changed by CODE, after the split.
+unsure() {
+    status 3 "{'height': 100, 'chain': ('b', 90)}"; clean; watch > /dev/null
+    status 3 "{'height': 100, 'chain': ('b', 90)}" "$2"; watch > "$tmp/out" 2>&1 || cat "$tmp/out"
+    contains "$1: said" "$(calls)" "$3"
+    lacks "  ...and the issue stays open" "$(calls)" '"state": "closed"'
+    status 3 "{}" "$2"; opens "  ...or is opened, with nothing else wrong" "$3"
+}
+invalid="seed3's status page, TCP 19335, gives no valid status"
+unsure "a status without blocks" "s['recent'] = {}" "$invalid"
+unsure "one whose blocks don't end at its tip" "s['tip'] = '0' * 128" "$invalid"
+unsure "one whose blocks end below its tip" "del s['recent']['100']" "$invalid"
+unsure "one with a gap in its blocks" "del s['recent']['97']" "$invalid"
+unsure "one with a block above its tip" "s['recent']['101'] = '0' * 128" "$invalid"
+unsure "one with too few blocks" "s['recent'] = {'100': s['tip']}" "seed3's status doesn't show its block at height 97: its chain wasn't compared"
+status 3; watch > /dev/null
+contains "all three on one chain again: closed" "$(calls)" '{"state": "closed"}'
+
+now=$(date +%s)
+status 1 "{'no_peers_since': $((now - 1200))}"; clean; quiet "no peers for 20 minutes: nothing to say"
+status 1 "{'no_peers_since': $((now - 5400))}"; opens "no peers for an hour and a half" "seed1 has had no peers for 1 h 30 min"
+status 1 "{'no_peers_since': $((now - 9000))}"; quiet "  ...and an hour later, nothing new"
+status 1
 list seed1=127.1.0.1 seed2=127.2.0.1 seed3=no-such-host.invalid; opens "a name that isn't in DNS" "seed3's name, no-such-host.invalid, has no IPv4 address"
 list seed1=127.1.0.1 seed2=localhost seed3=127.0.0.1; stop 1 2 3
 opens "two nodes in one /16" "seed2 and seed3 are in one network (127.0.0.0/16)"
