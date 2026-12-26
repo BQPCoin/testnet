@@ -1,0 +1,27 @@
+# The node's minute check (permanent/health). As root: it reads the node's
+# log and may restart it. It asks the node for its status as the node's user.
+[Unit]
+Description=BQPCoin node: recover from a storage failure, write the status
+After=bqpcoin.service
+# setup-node.sh also starts it, every two seconds, while the node comes up.
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/lib/bqpcoin/health
+RuntimeDirectory=bqpcoin-health
+RuntimeDirectoryPreserve=yes
+TimeoutStartSec=120
+# Every minute would otherwise fill the log with "Starting" and "Finished".
+LogLevelMax=notice
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+NoNewPrivileges=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native

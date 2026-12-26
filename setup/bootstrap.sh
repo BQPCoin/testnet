@@ -19,9 +19,12 @@
 #   access);
 # * a dedicated VPC network, bqpcoin-testnet, with a subnet in each region
 #   testnet.json uses. Its only ingress rules are this script's: TCP 19333
-#   (the testnet's P2P port) from anywhere, and SSH only from IAP's range
-#   35.235.240.0/20. (Not the default network, whose default-allow-ssh rule
-#   admits SSH from anywhere.)
+#   (the testnet's P2P port) from the five hosts only, and SSH only from
+#   IAP's range 35.235.240.0/20. (Not the default network, whose
+#   default-allow-ssh rule admits SSH from anywhere.) Two egress rules let
+#   the hosts reach TCP 19333 on each other and nowhere else. The permanent
+#   testnet (permanent/) is the same network to a node: a rehearsal that met
+#   it would take over its chain, and no longer start from block 0;
 # * a static external address per host (from testnet.json), so the seeds'
 #   addresses are fixed before the nodes start, each in a different IPv4
 #   /16 (the testnet allows one outbound peer per network group): an
@@ -91,9 +94,6 @@ print(' '.join(dict.fromkeys(z.rsplit('-', 1)[0] for z in zs)))" "$config"); do
         || g compute networks subnets create "bqpcoin-testnet-$region" --network bqpcoin-testnet \
             --region "$region" --range "10.20.$n.0/24"
 done
-exists g compute firewall-rules describe bqpcoin-testnet-p2p \
-    || g compute firewall-rules create bqpcoin-testnet-p2p --network bqpcoin-testnet --direction INGRESS \
-        --allow tcp:19333 --source-ranges 0.0.0.0/0 --target-tags bqpcoin-test
 exists g compute firewall-rules describe bqpcoin-testnet-iap-ssh \
     || g compute firewall-rules create bqpcoin-testnet-iap-ssh --network bqpcoin-testnet --direction INGRESS \
         --allow tcp:22 --source-ranges 35.235.240.0/20 --target-tags bqpcoin-test
@@ -108,6 +108,7 @@ say "static addresses, one per host, in distinct /16s"
 address() { g compute addresses describe "$1" --region "$2" --format='value(address)'; }
 python3 -c "import json,sys; [print(h, z['zone']) for h, z in json.load(open(sys.argv[1]))['hosts'].items()]" "$config" > "$HOME/.bqpcoin-hosts"
 declare -A taken
+ranges=""
 while read -r host zone <&3; do
     name=bqpcoin-test-$(echo "$host" | tr '[:upper:]' '[:lower:]') region=${zone%-*}
     for attempt in 1 2 3 4 5 6; do
@@ -117,6 +118,7 @@ while read -r host zone <&3; do
         net16=$(echo "$ip" | cut -d. -f1-2)
         if [ -z "${taken[$net16]:-}" ]; then
             taken[$net16]=$host
+            ranges+=${ranges:+,}$ip/32
             echo "$host $ip"
             break
         fi
@@ -126,6 +128,23 @@ while read -r host zone <&3; do
     done
 done 3< "$HOME/.bqpcoin-hosts"
 rm -f "$HOME/.bqpcoin-hosts"
+
+say "firewall: TCP 19333 between the hosts only"
+# rule NAME DIRECTION ACTION ARGS...: makes the rule, or brings an old one up
+# to date (its direction and action can't change, and `update` refuses them).
+rule() {
+    local name=$1 direction=$2 action=$3
+    shift 3
+    if exists g compute firewall-rules describe "$name"; then
+        g compute firewall-rules update "$name" --rules tcp:19333 --target-tags bqpcoin-test "$@"
+    else
+        g compute firewall-rules create "$name" --network bqpcoin-testnet --direction "$direction" \
+            --action "$action" --rules tcp:19333 --target-tags bqpcoin-test "$@"
+    fi
+}
+rule bqpcoin-testnet-p2p INGRESS ALLOW --source-ranges "$ranges"
+rule bqpcoin-testnet-p2p-out EGRESS ALLOW --destination-ranges "$ranges" --priority 900
+rule bqpcoin-testnet-p2p-out-else EGRESS DENY --destination-ranges 0.0.0.0/0 --priority 1000
 
 say "OS Login"
 g compute project-info add-metadata --metadata enable-oslogin=TRUE

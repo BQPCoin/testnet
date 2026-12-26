@@ -1,0 +1,71 @@
+#!/usr/bin/env python3
+"""permanent/nodes.json, read and checked.
+
+    nodes.py check [FILE]   say what it holds, or what is wrong (exit 1)
+    nodes.py seeds [FILE]   the nodes as bqpcoin's --seed options, one line
+"""
+import hashlib
+import json
+import re
+import sys
+from pathlib import Path
+
+FILE = Path(__file__).with_name('nodes.json')
+CHECKSUM_TAG = b'BQPCOIN/address-checksum/v1'
+
+
+def node_id_ok(s):
+    """Whether S is a whole node ID: bqp1, 64 bytes in hex, and their
+    4-byte SHAKE256 checksum (Address::encode in BQPCoin's src/crypto.rs)."""
+    if not isinstance(s, str) or not re.fullmatch(r'bqp1[0-9a-f]{136}', s):
+        return False
+    raw = bytes.fromhex(s[4:])
+    tagged = bytes([len(CHECKSUM_TAG)]) + CHECKSUM_TAG + raw[:64]
+    return hashlib.shake_256(tagged).digest(4) == raw[64:]
+
+
+def load(path=FILE):
+    """The file's contents; ValueError says what is wrong with them."""
+    d = json.loads(Path(path).read_text())
+    alerts = d['alerts']
+    if not (type(alerts['hours_without_block']) in (int, float) and alerts['hours_without_block'] > 0):
+        raise ValueError('alerts.hours_without_block: not a positive number')
+    if type(alerts['disk_percent']) is not int or alerts['disk_percent'] not in range(10, 100, 10):
+        raise ValueError('alerts.disk_percent: not one of 10, 20 ... 90, the steps that a status page gives it in')
+    seen = set()
+    for i, n in enumerate(d['nodes']):
+        if set(n) != {'name', 'host', 'port', 'node_id'}:
+            raise ValueError(f'node {i + 1}: needs exactly name, host, port and node_id')
+        if not re.fullmatch(r'[a-z0-9-]{1,32}', str(n['name'])):
+            raise ValueError(f'node {i + 1}: name: only a-z, 0-9 and -, at most 32')
+        if not re.fullmatch(r'[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?', str(n['host'])):
+            raise ValueError(f'{n["name"]}: host: a DNS name or an IPv4 address')
+        if not (type(n['port']) is int and 1 <= n['port'] <= 65535):
+            raise ValueError(f'{n["name"]}: port: a whole number from 1 to 65535')
+        if not node_id_ok(n['node_id']):
+            raise ValueError(f'{n["name"]}: node_id: mistyped or cut short (its checksum is wrong)')
+        # One node listed twice, or two at one place, is one seed fewer than
+        # the list seems to have.
+        for what in (('name', n['name']), ('node_id', n['node_id']), ('host', n['host'].lower(), n['port'])):
+            if what in seen:
+                raise ValueError(f'{n["name"]}: another node has the same {what[0]}')
+            seen.add(what)
+    return d
+
+
+def main():
+    if len(sys.argv) not in (2, 3) or sys.argv[1] not in ('check', 'seeds'):
+        sys.exit(__doc__)
+    path = sys.argv[2] if len(sys.argv) == 3 else FILE
+    try:
+        nodes = load(path)['nodes']
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        sys.exit(f'{path}: {"missing " if isinstance(e, KeyError) else ""}{e}')
+    if sys.argv[1] == 'check':
+        print(f'{len(nodes)} permanent nodes' + ''.join(f'\n  {n["name"]}  {n["host"]}:{n["port"]}' for n in nodes))
+    else:
+        print(' '.join(f'--seed {n["node_id"]}@{n["host"]}:{n["port"]}' for n in nodes))
+
+
+if __name__ == '__main__':
+    main()

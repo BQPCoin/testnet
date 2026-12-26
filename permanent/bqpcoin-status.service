@@ -1,0 +1,35 @@
+# The node's status page, http://THIS_SERVER:19335/ (permanent/status-page).
+# It is open to the internet beside the node, so it gets little: no
+# privileges, no sight of the node's data, and a tenth of a CPU.
+[Unit]
+Description=BQPCoin node status page
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/local/lib/bqpcoin/status-page
+Restart=always
+RestartSec=10
+CPUQuota=10%
+MemoryMax=64M
+TasksMax=16
+DynamicUser=yes
+InaccessiblePaths=/var/lib/bqpcoin
+ProtectSystem=strict
+ProtectHome=yes
+PrivateDevices=yes
+CapabilityBoundingSet=
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+RestrictAddressFamilies=AF_INET AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

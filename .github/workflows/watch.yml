@@ -1,0 +1,24 @@
+# The hourly check of the permanent testnet (permanent/watch.py): opens an
+# issue when a node is down, its disk is filling up, or blocks have stopped.
+# It only looks, from outside, and uses no Google Cloud: it is no step of
+# the rehearsal, so ops/guard.sh neither guards nor counts it.
+name: watch
+on:
+  schedule:
+    - cron: "41 * * * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+  issues: write
+# Two at once could open two issues.
+concurrency: watch
+jobs:
+  watch:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - name: Check the permanent nodes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 permanent/watch.py

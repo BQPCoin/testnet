@@ -1,0 +1,119 @@
+#!/usr/bin/env python3
+"""The node's minute check, run as root by bqpcoin-health.timer.
+
+1. Recovers a node whose chain store failed (a full disk, an I/O error).
+   Such a node prints "FATAL: chain storage failed" and runs on: it answers
+   its RPC, but stores no block until it is restarted. systemd sees nothing
+   wrong, so this restarts it: only when the disk has room, since a node
+   can't start on a full one, and at most every ten minutes. A node that
+   somebody stopped stays stopped.
+2. Writes /run/bqpcoin-health/status.json, which the status page serves to
+   anyone: the node's height and latest blocks, how many peers it has or
+   since when it has none, and how full the disk is. It doesn't say who the
+   peers are, and gives the disk in steps of ten percent only, so as not to
+   tell anyone who wants to fill it how much that takes.
+
+BQPCOIN_HEALTH_ROOM_MIB and BQPCOIN_HEALTH_MIN_UPTIME override the two
+limits (tests).
+"""
+import json
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+DATA = '/var/lib/bqpcoin'
+RUN = Path('/run/bqpcoin-health')
+ROOM_MIB = int(os.environ.get('BQPCOIN_HEALTH_ROOM_MIB', 256))
+MIN_UPTIME = int(os.environ.get('BQPCOIN_HEALTH_MIN_UPTIME', 600))
+RECENT = 12  # latest blocks listed, to compare nodes by
+TRIES = 5    # for two answers about the same chain
+
+
+def run(*cmd, **kw):
+    return subprocess.run(cmd, capture_output=True, text=True, timeout=30, check=True, **kw).stdout
+
+
+def rpc(method, *params):
+    return json.loads(run('/usr/local/bin/bqpcoin', 'rpc', method, *map(str, params), '--datadir', DATA,
+                          '--network', 'test', user='bqpcoin', group='bqpcoin', extra_groups=[]))
+
+
+def unit(prop):
+    return run('systemctl', 'show', '--property', prop, '--value', 'bqpcoin.service').strip()
+
+
+def storage_failed(invocation):
+    """Whether the node has reported a failed store since it was started.
+    Reads only what its log gained since the last check, and remembers."""
+    if not invocation:
+        return False
+    flag = RUN / 'storage-failed'
+    log = run('journalctl', '--quiet', '--output=cat', f'--cursor-file={RUN}/cursor',
+              f'_SYSTEMD_INVOCATION_ID={invocation}')
+    if any(line.startswith('FATAL: chain storage failed') for line in log.splitlines()):
+        flag.write_text(invocation)
+    return flag.exists() and flag.read_text() == invocation
+
+
+def view():
+    """The node's getinfo, and its latest blocks up to the tip that getinfo
+    names. They are two calls: if the node moved to another chain in
+    between, they contradict each other, and it is asked again."""
+    for attempt in range(TRIES):
+        if attempt:
+            time.sleep(1)
+        info = rpc('getinfo')
+        heights = range(max(0, info['height'] - RECENT + 1), info['height'] + 1)
+        blocks = rpc('getblockheaders', heights[0], len(heights))
+        if [b['height'] for b in blocks] == [*heights] and blocks[-1]['hash'] == info['tip']:
+            return info, blocks
+    raise ValueError('its answers never agree')
+
+
+def no_peers_since(peers, now):
+    """Since when the node has had no peers, or None if it has some. Kept in
+    a file from one check to the next; a reboot starts it afresh."""
+    since = RUN / 'no-peers-since'
+    if peers:
+        since.unlink(missing_ok=True)
+        return None
+    try:
+        return int(since.read_text())
+    except (OSError, ValueError):
+        since.write_text(str(now))
+        return now
+
+
+def main():
+    fs = os.statvfs(DATA)
+    free = fs.f_bavail * fs.f_frsize
+    used = (fs.f_blocks - fs.f_bfree) * fs.f_frsize
+    status = {'time': int(time.time()), 'node': 'ok',
+              'disk_used_percent': 100 * used // (used + free) // 10 * 10}  # rounded down
+    try:
+        info, blocks = view()
+        status.update({k: info[k] for k in ('version', 'build_commit', 'node_id', 'height', 'tip', 'chain_work',
+                                            'peers', 'mempool')})
+        status['tip_time'] = blocks[-1]['time']
+        status['recent'] = {str(b['height']): b['hash'] for b in blocks}
+        since = no_peers_since(info['peers'], status['time'])
+        if since is not None:
+            status['no_peers_since'] = since
+    except (subprocess.SubprocessError, OSError, ValueError, LookupError):
+        status['node'] = 'no answer'
+    if storage_failed(unit('InvocationID')):
+        status['node'] = 'storage failed'
+        uptime = time.monotonic() - int(unit('ActiveEnterTimestampMonotonic')) / 1e6
+        if unit('ActiveState') == 'active' and free >> 20 >= ROOM_MIB and uptime >= MIN_UPTIME:
+            print('<4>the chain store failed: restarting the node', file=sys.stderr)
+            run('systemctl', 'restart', 'bqpcoin.service')
+    new = RUN / 'status.json.new'
+    new.write_text(json.dumps(status, indent=1) + '\n')
+    new.chmod(0o644)
+    new.replace(RUN / 'status.json')
+
+
+if __name__ == '__main__':
+    main()

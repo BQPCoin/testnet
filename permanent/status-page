@@ -1,0 +1,45 @@
+#!/usr/bin/env python3
+"""The node's status page: answers any HTTP request on TCP 19335 with the
+status that permanent/health writes every minute. It works nothing out.
+
+A flood of requests must not hurt the node beside it, or silence the page:
+at most 64 connections at once, 4 from one address, 10 seconds each. More
+are closed unanswered. bqpcoin-status.service limits its CPU and memory.
+"""
+import asyncio
+import collections
+
+STATUS = '/run/bqpcoin-health/status.json'
+connections = collections.Counter()  # by address
+
+
+async def answer(reader, writer):
+    source = (writer.get_extra_info('peername') or ('?',))[0]
+    connections[source] += 1
+    try:
+        if connections.total() <= 64 and connections[source] <= 4:
+            async with asyncio.timeout(10):
+                await reader.readuntil(b'\r\n\r\n')
+                try:
+                    with open(STATUS, 'rb') as f:
+                        body = f.read()
+                except OSError:
+                    body = b'{"node": "starting"}\n'
+                writer.write(b'HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: %d\r\n'
+                             b'Cache-Control: no-store\r\nConnection: close\r\n\r\n%s' % (len(body), body))
+                await writer.drain()
+    except (OSError, EOFError, asyncio.LimitOverrunError):
+        pass  # it left, took too long (TimeoutError), or sent no request
+    finally:
+        connections[source] -= 1
+        if not connections[source]:
+            del connections[source]
+        writer.close()
+
+
+async def main():
+    server = await asyncio.start_server(answer, '0.0.0.0', 19335)
+    await server.serve_forever()
+
+
+asyncio.run(main())
