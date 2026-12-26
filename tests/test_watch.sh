@@ -1,0 +1,166 @@
+#!/usr/bin/env bash
+# permanent/watch.py against stand-in nodes, each on a loopback address in a
+# /16 of its own, and a stub gh that keeps the issues in a file.
+# shellcheck source=tests/lib.sh
+. "$(dirname "$0")/lib.sh"
+echo "watch.py"
+mkdir -p "$tmp/bin" "$tmp/permanent" "$tmp/nodes"
+cp "$root/permanent/"*.py "$tmp/permanent/"
+
+# A stand-in node. $tmp/nodes/NAME.json is what its status page answers.
+cat > "$tmp/node.py" <<'PY'
+import http.server, os, socket, sys, threading
+name, ip, ports, status = sys.argv[1:]
+class Page(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        body = open(status, 'rb').read()
+        self.send_response(200); self.send_header('Content-Length', str(len(body))); self.end_headers()
+        self.wfile.write(body)
+    def log_message(self, *a): pass
+if 'peer' in ports:
+    peer = socket.create_server((ip, 19333))
+    threading.Thread(target=lambda: [peer.accept()[0].close() for _ in iter(int, 1)], daemon=True).start()
+page = http.server.ThreadingHTTPServer((ip, 19335), Page) if 'page' in ports else None
+open(status + '.up', 'w').close()
+page.serve_forever() if page else threading.Event().wait()
+PY
+declare -A pid
+stop() { for n in "$@"; do if [ -n "${pid[$n]:-}" ]; then kill "${pid[$n]}"; wait "${pid[$n]}" 2>/dev/null || true; pid[$n]=""; fi; done; }
+trap 'stop 1 2 3; rm -rf "$tmp"' EXIT
+# start N [PORTS]: node N, with its peer port and its status page, or one.
+start() {
+    stop "$1"
+    rm -f "$tmp/nodes/$1.json.up"
+    python3 "$tmp/node.py" "seed$1" "127.$1.0.1" "${2:-peer page}" "$tmp/nodes/$1.json" &
+    pid[$1]=$!
+    for _ in $(seq 100); do [ -e "$tmp/nodes/$1.json.up" ] && return; sleep 0.05; done
+    bad "stand-in node $1 didn't start"
+}
+# status N [CHANGES]: writes node N's status: a healthy node at height 100,
+# with CHANGES, a Python expression for a dict (time: seconds from now;
+# chain: a letter and the height it splits off at).
+cat > "$tmp/status.py" <<'PY'
+import hashlib, json, sys, time
+n, out, change = int(sys.argv[1]), sys.argv[2], eval(sys.argv[3])
+s = {'time': 0, 'node': 'ok', 'disk_used_percent': 40, 'disk_free_mib': 15000, 'node_id': '',
+     'height': 100, 'tip_time': -300, 'chain': ('a', 0)}
+s.update(change)
+tag = b'BQPCOIN/address-checksum/v1'
+raw = bytes([s.pop('id', n)]) * 64
+s['node_id'] = 'bqp1' + (raw + hashlib.shake_256(bytes([len(tag)]) + tag + raw).digest(4)).hex()
+side, since = s.pop('chain')
+block = lambda h: hashlib.shake_256(f'{side if h >= since else "a"}{h}'.encode()).hexdigest(64)
+s['recent'] = {str(h): block(h) for h in range(max(0, s['height'] - 11), s['height'] + 1)}
+s['time'] = int(time.time()) + s['time']
+s['tip_time'] = int(time.time()) + s['tip_time']
+json.dump(s, open(out, 'w'))
+PY
+status() { python3 "$tmp/status.py" "$1" "$tmp/nodes/$1.json" "${2:-{\}}"; }
+id() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["node_id"])' "$tmp/nodes/$1.json"; }
+for n in 1 2 3; do status $n; ids[n]=$(id $n); done
+# list NAME=HOST...: nodes.json with those nodes (N of seedN gives its ID).
+list() {
+    local n nodes=""
+    for n in "$@"; do nodes+="${nodes:+, }{\"name\": \"${n%=*}\", \"host\": \"${n#*=}\", \"port\": 19333, \"node_id\": \"${ids[${n:4:1}]}\"}"; done
+    echo "{\"alerts\": {\"hours_without_block\": 3, \"disk_percent\": 70}, \"nodes\": [$nodes]}" > "$tmp/permanent/nodes.json"
+}
+three() { list seed1=127.1.0.1 seed2=127.2.0.1 seed3=127.3.0.1; }
+
+# GitHub: $tmp/issues.json, and each call that changes something in $tmp/calls.
+cat > "$tmp/bin/gh" <<PY
+#!/usr/bin/env python3
+import json, os, re, sys
+store = '$tmp/issues.json'
+issues = json.load(open(store)) if os.path.exists(store) else []
+api, _, method, path = sys.argv[1:5]
+fields = json.load(sys.stdin) if '--input' in sys.argv else {}
+assert api == 'api' and path.startswith('repos/o/r/'), sys.argv
+if os.environ.get('GITHUB_DOWN'): sys.exit('gh: HTTP 503')
+path = path[len('repos/o/r/'):]
+if method == 'GET':
+    page = int(re.fullmatch(r'issues\?state=open&per_page=100&page=(\d+)', path)[1])
+    result = [i for i in issues if i['state'] == 'open'][::-1][100 * (page - 1):100 * page]
+else:
+    print(method, path, json.dumps(fields), file=open('$tmp/calls', 'a'))
+    if path == 'issues':
+        result = {'number': len(issues) + 1, 'state': 'open', 'user': {'login': 'github-actions[bot]'}, 'comments': [], **fields}
+        issues.append(result)
+    elif path.endswith('/comments'):
+        result = issues[int(path.split('/')[1]) - 1]; result['comments'].append(fields['body'])
+    else:
+        result = issues[int(path.split('/')[1]) - 1]; result.update(fields)
+    json.dump(issues, open(store, 'w'))
+print(json.dumps(result))
+PY
+chmod +x "$tmp/bin/gh"
+watch() { : > "$tmp/calls"; PATH="$tmp/bin:$PATH" GITHUB_REPOSITORY=o/r WATCH_PAUSE="${PAUSE:-0}" python3 "$tmp/permanent/watch.py"; }
+clean() { rm -f "$tmp/issues.json"; }
+calls() { cat "$tmp/calls"; }
+# quiet DESCRIPTION: it runs and tells GitHub nothing.
+quiet() { if watch > "$tmp/out" 2>&1 && [ ! -s "$tmp/calls" ]; then ok "$1"; else bad "$1"; cat "$tmp/out" "$tmp/calls" | sed 's/^/    | /'; fi; }
+# opens DESCRIPTION TEXT: with no issue yet, it opens one that says TEXT.
+opens() {
+    clean
+    watch > "$tmp/out" 2>&1 || cat "$tmp/out"
+    contains "$1" "$(grep '^POST issues ' "$tmp/calls" || calls)" "$2"
+}
+
+list; quiet "no nodes yet: nothing to say"
+three; for n in 1 2 3; do start $n; done
+quiet "three healthy nodes: nothing to say"
+
+status 1 "{'disk_used_percent': 72, 'disk_free_mib': 6963}"
+opens "a disk at 72%: an issue" "Permanent testnet: seed1's disk is 72% full, with 6.8 GiB free"
+quiet "  ...and an hour later, nothing new"
+status 1 "{'disk_used_percent': 79}"; quiet "  ...nor at 79%"
+status 1 "{'disk_used_percent': 81, 'disk_free_mib': 4000}"; watch > /dev/null
+contains "  ...but a comment at 81%" "$(calls)" "POST issues/1/comments"
+stop 2; watch > /dev/null
+contains "a node down as well: a comment" "$(calls)" "seed2 is down: neither its peer port nor its status page answers"
+quiet "  ...once"
+start 2; status 1; watch > /dev/null
+contains "all well again: a comment" "$(calls)" "POST issues/1/comments {\"body\": \"Nothing is wrong any more.\"}"
+contains "  ...and the issue is closed" "$(calls)" 'PATCH issues/1 {"state": "closed"}'
+quiet "  ...and stays closed"
+stop 3; watch > /dev/null
+contains "the next problem: a new issue" "$(calls)" "POST issues {"
+start 3
+
+start 1 page; opens "a closed peer port" "seed1's peer port, TCP 19333, doesn't answer"
+start 1 peer; opens "no status page" "seed1's status page, TCP 19335, gives no status"
+start 1
+status 1 "{'time': -3700}"; opens "a status an hour old" "seed1's status is 1 h 1 min old"
+status 1 "{'node': 'storage failed'}"; opens "a failed store" "seed1's node can't store blocks"
+echo "{\"time\": $(date +%s), \"node\": \"no answer\", \"disk_used_percent\": 40, \"disk_free_mib\": 9}" > "$tmp/nodes/1.json"
+opens "a node that doesn't answer" "seed1's node isn't running, or doesn't answer"
+status 1 "{'id': 9}"; opens "another identity" "seed1's node ID isn't the one in nodes.json"
+echo '{"node": "starting"}' > "$tmp/nodes/1.json"; opens "a status that isn't there yet" "seed1's status page, TCP 19335, gives no status"
+status 1 "{'node': 'ok @everyone'}"; opens "a state there is no such thing as" "seed1's status page, TCP 19335, gives no status"
+for junk in '<b>@everyone</b>' '[[[[' "{\"time\": 1, \"node\": \"ok\", \"disk_used_percent\": \"@everyone\"}"; do
+    echo "$junk" > "$tmp/nodes/1.json"
+    opens "what isn't a status: $junk" "seed1's status page, TCP 19335, gives no status"
+    lacks "  ...isn't repeated" "$(calls)" everyone
+done
+
+for n in 1 2 3; do status $n "{'tip_time': -4 * 3600}"; done
+opens "no block for four hours" "Permanent testnet: No block for 4 h 0 min: the chain stands at height 100"
+status 2 "{'height': 101, 'tip_time': -60}"; clean; quiet "  ...but one node has a new one: nothing to say"
+for n in 1 2 3; do status $n "{'height': 0, 'tip_time': -10**7}"; done; quiet "a chain not started: nothing to say"
+for n in 1 2 3; do status $n; done
+status 3 "{'height': 97}"; quiet "three blocks behind: nothing to say"
+status 3 "{'height': 95}"; opens "five behind" "seed3 is 5 blocks behind"
+status 3 "{'height': 101, 'chain': ('b', 99)}"; clean; quiet "different last blocks: nothing to say"
+status 3 "{'height': 98, 'chain': ('b', 90)}"; opens "different older blocks" "The nodes are on different chains at height 95: seed1 and seed2 on "
+status 3
+list seed1=127.1.0.1 seed2=127.2.0.1 seed3=no-such-host.invalid; opens "a name that isn't in DNS" "seed3's name, no-such-host.invalid, has no IPv4 address"
+list seed1=127.1.0.1 seed2=localhost seed3=127.0.0.1; stop 1 2 3
+opens "two nodes in one /16" "seed2 and seed3 are in one network (127.0.0.0/16)"
+
+three; for n in 1 3; do start $n; done; clean
+(sleep 1.5; exec python3 "$tmp/node.py" seed2 127.2.0.1 "peer page" "$tmp/nodes/2.json") & pid[2]=$!
+PAUSE=2 quiet "a node that answers on the second try: nothing to say"
+echo '[{"number": 1, "state": "open", "user": {"login": "someone"}, "body": "<!-- permanent-testnet-watch [\"seed3 down\"] -->"}]' > "$tmp/issues.json"
+stop 3; watch > /dev/null
+contains "someone else's look-alike issue isn't used" "$(calls)" "POST issues {"
+GITHUB_DOWN=1 refuses "GitHub not answering fails the run" watch
+finish

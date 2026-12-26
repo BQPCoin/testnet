@@ -2,7 +2,10 @@
 # actionlint (with shellcheck) on the workflows, shellcheck on the scripts,
 # and tests/run.sh, the stubbed tests of the bootstrap, the VM's boot
 # script, run-step and wallet-create, the guard, the recorder, qualify's
-# record and delete steps, and the safeguard's lease rule.
+# record and delete steps, the teardown, the safeguard's lease rule, and the
+# permanent testnet's node list and hourly check. One test is not stubbed:
+# permanent/setup-node.sh sets up a node on the runner, with the published
+# release.
 name: CI
 on:
   pull_request:
@@ -21,8 +24,8 @@ jobs:
           echo "023070a287cd8cccd71515fedc843f1985bf96c436b7effaecce67290e7e0757  al.tgz" | sha256sum -c -
           tar -xzf al.tgz actionlint
       - run: ./actionlint -shellcheck "$(command -v shellcheck)" .github/workflows/*.yml
-      - run: shellcheck -x -s bash ops/*.sh setup/*.sh setup/wallet-create tests/*.sh
-      - run: python3 -m py_compile setup/run-step ops/expired.py
+      - run: shellcheck -x -s bash ops/*.sh setup/*.sh setup/wallet-create permanent/*.sh tests/*.sh
+      - run: python3 -m py_compile setup/run-step ops/expired.py permanent/*.py permanent/health permanent/status-page
   test:
     runs-on: ubuntu-24.04
     steps:

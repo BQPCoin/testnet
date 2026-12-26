@@ -1,8 +1,15 @@
 # BQPCoin testnet operations
 
-The hosted testnet for [BQPCoin/BQPCoin](https://github.com/BQPCoin/BQPCoin),
-on Google Cloud, run entirely from GitHub Actions. It serves two of the
-mainnet launch gates (BQPCoin's docs/LAUNCH.md):
+Two separate things for [BQPCoin/BQPCoin](https://github.com/BQPCoin/BQPCoin):
+
+* **[The permanent testnet](#the-permanent-testnet)** (`permanent/`): nodes
+  that stay up, on servers of any provider, for anyone to join the testnet
+  through.
+* **The hosted rehearsal**, which the rest of this file is about: a testnet
+  that lasts two days, on Google Cloud, run entirely from GitHub Actions.
+
+The rehearsal serves two of the mainnet launch gates (BQPCoin's
+docs/LAUNCH.md):
 
 * **An engineering rehearsal for the hosted testnet gate** (not the gate
   itself, which needs independent operators; see the last section): five
@@ -14,17 +21,100 @@ mainnet launch gates (BQPCoin's docs/LAUNCH.md):
 * **Full-block validation on the launch reference hardware**:
   `bqpcoin qualify-block` on a VM of the launch machine type.
 
-Every action is a workflow run on `main`. The workflows reach Google Cloud
-through GitHub's OIDC tokens (workload identity federation): no key exists
-anywhere, and only workflows of this repository on `main` can act. Each
-run records what it did on the **`evidence`** branch, which is how the
-operator, human or Claude, reads results.
+Every step of the rehearsal is a workflow run on `main`. The workflows
+reach Google Cloud through GitHub's OIDC tokens (workload identity
+federation): no key exists anywhere, and only workflows of this repository
+on `main` can act. Each run records what it did on the **`evidence`**
+branch, which is how the operator, human or Claude, reads results.
+
+## The permanent testnet
+
+Its nodes keep the chain and relay it. They don't mine, so blocks come only
+from whoever mines on the testnet, elsewhere. None of the rehearsal's
+workflows touch them.
+
+### Adding a node
+
+1. Take a server with Ubuntu 24.04 (x86-64 or ARM64), at least 1 GiB of
+   memory and 25 GB of disk, and a public IPv4 address that stays the same.
+   Each node needs an address in a different /16, usually by being in
+   another region: a node connects to only one node per /16. Don't use the
+   rehearsal's Google Cloud project, whose teardown expects no other
+   `bqpcoin-` VM.
+2. On it:
+
+   ```bash
+   git clone https://github.com/BQPCoin/testnet && cd testnet
+   sudo permanent/setup-node.sh
+   ```
+
+   It installs the release it names, after checking its SHAKE256 digest,
+   and starts it at boot and whenever it ends. The script's header lists
+   everything it sets up.
+3. Let TCP 19333 (peers) and 19335 (the status page) through the provider's
+   firewall, if it has one.
+4. Save the node's `identity.key`, as the script says at the end, and keep
+   it private. Releases will know the node by it.
+5. Add the entry it prints to `permanent/nodes.json`. `host` can be a DNS
+   name with an A record. A name is better than an address: it can be
+   pointed at another server later.
+6. Once that is on `main`, run `git pull && sudo permanent/setup-node.sh`
+   on every node, so that they all have each other as seeds.
+
+To join before a release has these nodes as default seeds, pass each one to
+`bqpcoin node --network test` as `--seed NODE_ID@HOST:19333`.
+
+### Updating or replacing one
+
+* **A new release:** put its version and the digests of its two binaries
+  (`openssl dgst -shake256 -xoflen 32 FILE`, once the files match the
+  release's own checksums) in `permanent/setup-node.sh`. Then run
+  `git pull && sudo permanent/setup-node.sh` on one node after the other.
+* **A new server for a node:** stop the old one, then run
+  `sudo permanent/setup-node.sh --identity FILE` on the new one, with the
+  saved `identity.key`, and point the DNS name at it. Seeds are looked up
+  again as needed, so nobody has to change anything.
+
+### What is public
+
+A node's address is public, as every node's is that others connect to. Its
+status page, `http://HOST:19335/`, shows anyone its version, node ID, height
+and latest blocks, how many peers it has (not who they are) and how full its
+disk is. The hourly check needs that page. It shows a file that is written
+every minute, and has no access to the node or its data.
+
+### When the hourly check opens an issue
+
+The `watch` workflow checks every node in `permanent/nodes.json`, from
+GitHub. While something is wrong there is one open issue about it. It gets a
+comment when that changes, and is closed when nothing is wrong. To get it by
+e-mail, watch this repository (Watch → Custom → Issues). The two limits, on
+hours without a block and on disk use, are in `nodes.json`. GitHub may run
+the check late, and suspends it after 60 days without activity here, as it
+does the safeguard (below).
+
+| It says | What to do |
+|---|---|
+| a node is down, or a port or the status page doesn't answer | Check that the server runs and that its provider's firewall lets TCP 19333 and 19335 in. On it: `systemctl status bqpcoin bqpcoin-status` and `journalctl -u bqpcoin -n 50` |
+| a disk is N% full | Give the server a bigger disk before this one fills. There's another comment at every further 10%. Full blocks take 2.25 GiB a day, so a sudden rise means someone is filling them |
+| a node can't store blocks | The disk is full, or failing (`df -h /var/lib/bqpcoin`, `dmesg`). A node on a full disk is restarted by itself, within about ten minutes, once 256 MiB are free |
+| a node isn't running, or doesn't answer | On the server: `journalctl -u bqpcoin -n 50` |
+| a status is old | On the server: `journalctl -u bqpcoin-health -n 50` and `systemctl status bqpcoin-health.timer` |
+| a node ID isn't the one in `nodes.json` | The node lost its `identity.key` and made a new one. On the server, delete `/var/lib/bqpcoin/identity.key` and run `sudo permanent/setup-node.sh --identity FILE` with the saved one |
+| a node is behind | Nothing if it was just set up or restarted: it is catching up. Otherwise see its log, and whether its status page shows any peers |
+| the nodes are on different chains | They can't reach each other, or run releases with different rules: compare `peers` and `version` on their status pages |
+| no block | Nobody is mining, or no miner reaches the nodes |
+| two nodes are in one network | Move one to a server whose address is in another /16 |
 
 ## Layout
 
 | Path | What |
 |---|---|
 | `testnet.json` | The hosts and their zones, the machine types, image, Rust toolchain |
+| `permanent/nodes.json`, `permanent/nodes.py` | The permanent testnet's nodes, and the script that checks the list |
+| `permanent/setup-node.sh` | Sets up or updates a permanent node on an Ubuntu 24.04 server, with the systemd units beside it |
+| `permanent/health`, `permanent/status-page` | On each permanent node: its check of itself, every minute, and the public page that shows the result |
+| `permanent/watch.py` | The hourly check of the permanent nodes, from outside |
 | `setup/bootstrap.sh` | The one-time project setup (run by the project's owner) |
 | `setup/node-startup.sh` | Each VM's boot script: the node user, the build installed after its SHA-256 is checked, the guard and wallet helper, the rehearsal ID |
 | `setup/run-step` | On each VM, every operator command goes through it: it refuses commands that print secrets and redacts secrets from output before it leaves the VM |
@@ -34,6 +124,7 @@ operator, human or Claude, reads results.
 | `ops/safeguard.sh` | The safeguard's work: the testnet's own VMs (by name and zone) past their lease, each re-read before deletion |
 | `ops/safeguard-run.sh` | The safeguard's step: records what was deleted, also after a partial failure, then passes the failure on |
 | `ops/qualify-record.sh`, `ops/qualify-delete.sh` | `qualify`'s record and delete steps, which fail rather than hide a failure |
+| `ops/teardown.sh` | `teardown`'s delete step: a lookup that fails is an error, never "already deleted" |
 | `ops/expired.py` | Which VMs are past their lease, for the safeguard |
 | `tests/` | The offline tests (`tests/run.sh`), run by CI with stubs in place of Google Cloud and GitHub |
 | `ops/lib.sh` | Helpers: hosts, zones, SSH through IAP as the node's user or root |
@@ -46,14 +137,15 @@ operator, human or Claude, reads results.
 | `.github/workflows/qualify.yml` | `qualify-block` on a fresh VM of the reference machine type, recorded; the VM deleted afterwards |
 | `.github/workflows/teardown.yml` | Every VM deleted |
 | `.github/workflows/safeguard.yml` | Every hour: any VM past its 72-hour lease deleted |
+| `.github/workflows/watch.yml` | Every hour: the permanent nodes checked, and an issue opened if something is wrong |
 | `.github/workflows/ci.yml` | On every pull request and push to `main`: lint and the offline tests |
 
-**One step at a time.** Every workflow starts with `ops/guard.sh`, which
-fails the run if any other testnet run (of any of these workflows, the
-safeguard included) is queued or in progress, or if any of its lookups
-fails: an unanswered query never counts as "nothing active". Start each step after the previous one has
-finished. Overlapping steps then fail loudly instead of running out of
-order. GitHub's own concurrency groups aren't used: they keep only one
+**One step at a time.** Every workflow of the rehearsal starts with
+`ops/guard.sh`, which fails the run if any other testnet run (of any of
+these workflows, the safeguard included) is queued or in progress, or if any
+of its lookups fails: an unanswered query never counts as "nothing active".
+Start each step after the previous one has finished. Overlapping steps then
+fail loudly instead of running out of order. GitHub's own concurrency groups aren't used: they keep only one
 pending run and cancel the rest, which could drop or reorder steps.
 
 ## One-time setup (the project's owner)
@@ -74,11 +166,12 @@ pending run and cancel the rest, which could drop or reorder steps.
    * `testnet-node`, the account the VMs run as: reading the bucket, nothing else;
    * the bucket `gs://PROJECT_ID-testnet`, private;
    * five static addresses, each in a different IPv4 /16 (the testnet allows one outbound peer per network group), re-reserved on a collision;
-   * a dedicated network, `bqpcoin-testnet`, with a subnet per region and only two ingress rules: TCP 19333 from anywhere, and SSH from IAP's range only. (Not the default network, whose `default-allow-ssh` rule admits SSH from anywhere.)
+   * a dedicated network, `bqpcoin-testnet`, with a subnet per region and only two ingress rules: TCP 19333 from the five hosts' addresses, and SSH from IAP's range only. (Not the default network, whose `default-allow-ssh` rule admits SSH from anywhere.) Two egress rules let the hosts reach TCP 19333 on each other only. A rehearsal starts from block 0, and must not meet the permanent testnet, whose chain its nodes would take over;
    * project-wide OS Login;
    * the workload identity pool `github` with provider `bqpcoin-testnet`, which accepts only this repository's ID, its owner's ID and `refs/heads/main`.
 
-   It's safe to run again.
+   It's safe to run again, and has to be when the static addresses were
+   deleted: it reserves new ones and puts them in the firewall rules.
 3. **Set the four repository variables** it prints (`GCP_PROJECT`,
    `GCP_WIF_PROVIDER`, `GCP_SA`, `GCP_BUCKET`) under Settings → Secrets and
    variables → Actions → Variables. They're identifiers, not secrets.
@@ -186,17 +279,28 @@ public repository after 60 days without activity; a push re-enables them.
 with stubs in its place. CI runs it on every pull request, with actionlint
 and shellcheck.
 
-The VM tests (`test_vm.sh`, and half of `test_vm_preflight.sh`) change
-the machine: they need root, and create and then remove a user `bqpcoin`,
-`/opt/bqpcoin`, two `/var/lib/bqpcoin-*` directories and
-`/etc/profile.d/bqpcoin.sh`. They run only with `BQPCOIN_VM_TEST=1` on a
+The VM tests (`test_vm.sh`, `test_node_vm.sh`, and half of
+`test_vm_preflight.sh`) change the machine: they need root, and create and
+then remove a user `bqpcoin`, `/opt/bqpcoin`, two `/var/lib/bqpcoin-*`
+directories and `/etc/profile.d/bqpcoin.sh`, or a permanent node with its
+services. They run only with `BQPCOIN_VM_TEST=1` on a
 disposable machine; CI sets it on its fresh runners. Without it,
 `tests/run.sh` skips them. Even with it, they refuse to start if any of
 those paths already exists, so they only ever remove what they made.
 
 Run everything else locally with `tests/run.sh`. The suite covers:
-* `setup/bootstrap.sh`: distinct /16s, and a network with another ingress
-  rule refused;
+* `setup/bootstrap.sh`: distinct /16s, the peer port open between the hosts
+  only (an older rule that let anyone in is narrowed), and a network with
+  another ingress rule refused;
+* a permanent node, set up for real on a stand-in server with the published
+  release: a wrong download refused, a second run that changes nothing, a
+  killed node and one whose chain store failed (both restarted), and a saved
+  identity restored on a new server;
+* the hourly check, against stand-in nodes: each problem it knows, no alarm
+  for ordinary differences between nodes, one issue that is commented on only
+  when something changes, and nothing from a status page repeated unchecked;
+* the teardown: a failed lookup tried again and then an error, and one VM's
+  failure not sparing the others;
 * the VM, on a stand-in run as root: the boot script, the command
   transport, `run-step`'s refusals and redaction (a synthetic seed and the
   passphrase never leave the VM, however printed), `wallet-create`, and a
@@ -220,7 +324,7 @@ Run everything else locally with `tests/run.sh`. The suite covers:
   that already exists (a sentinel file and a dangling symlink survive);
 * the recorder leaving the developer's git identity as it was.
 
-## What it costs
+## What the rehearsal costs
 
 At list prices, checked before use: an `e2-standard-2` VM is roughly
 $0.07 an hour, so five for a two-day rehearsal come to roughly $15–30 with
@@ -238,9 +342,8 @@ static addresses, which cost a little while reserved, stay until removed
 * **What the workflows can do:** manage VMs in this one project, SSH to
   them through IAP, and use the bucket. They can't change IAM, networks or
   firewall rules.
-* **The VMs' exposure:** on their own network, port 19333 is open to the
-  internet, as on any public testnet node. SSH is reachable only through
-  IAP, and the RPC listens on loopback.
+* **The VMs' exposure:** port 19333 is open to the other hosts only. SSH is
+  reachable only through IAP, and the RPC listens on loopback.
 * **Secrets stay on the VMs.** Wallet passphrases are random, one per VM,
   made at first boot. Wallet seeds are kept by `wallet-create`. Both are in
   mode-0600 files in the node user's home. Every operator command runs
@@ -259,7 +362,7 @@ delete the project, or delete its pieces:
 
 ```bash
 gcloud compute addresses delete bqpcoin-test-s --region us-central1   # and the other four
-gcloud compute firewall-rules delete bqpcoin-testnet-p2p bqpcoin-testnet-iap-ssh
+gcloud compute firewall-rules delete bqpcoin-testnet-p2p bqpcoin-testnet-p2p-out bqpcoin-testnet-p2p-out-else bqpcoin-testnet-iap-ssh
 gcloud compute networks subnets delete bqpcoin-testnet-us-central1 --region us-central1   # and the other regions'
 gcloud compute networks delete bqpcoin-testnet
 gcloud storage rm -r gs://PROJECT_ID-testnet

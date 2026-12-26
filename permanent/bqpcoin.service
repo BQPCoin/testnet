@@ -1,0 +1,41 @@
+# A permanent testnet node (installed by permanent/setup-node.sh). It
+# doesn't mine. SEEDS is every node of permanent/nodes.json; a node passes
+# over its own entry.
+[Unit]
+Description=BQPCoin testnet node
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=bqpcoin
+EnvironmentFile=/etc/default/bqpcoin
+ExecStart=/usr/local/bin/bqpcoin node --network test --datadir /var/lib/bqpcoin --listen 0.0.0.0:19333 $SEEDS
+KillSignal=SIGTERM
+TimeoutStopSec=120
+# Whatever ended it. To stop it for good: systemctl disable --now bqpcoin
+Restart=always
+RestartSec=10
+UMask=0077
+# It needs its data directory and the network, and no privileges.
+ProtectSystem=strict
+ReadWritePaths=/var/lib/bqpcoin
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,121 @@
+#!/usr/bin/env bash
+# permanent/setup-node.sh on a stand-in server (this machine, as root; CI
+# uses sudo), with the published release: what it installs, a second run, a
+# crash, a failed chain store, a wrong download, a restored identity.
+#
+# It changes the machine: it creates, then removes, the user bqpcoin, the
+# node's services, and the paths below. So it runs only on a disposable
+# machine (BQPCOIN_VM_TEST=1, which CI sets), and refuses to start, touching
+# nothing, if any of those already exists: everything it removes is then
+# something it made.
+# shellcheck source=tests/lib.sh
+. "$(dirname "$0")/lib.sh"
+echo "a permanent node: setup-node.sh, health, status-page"
+if [ "${BQPCOIN_VM_TEST:-}" != 1 ]; then
+    echo "  refused: this test changes the machine; run it on a disposable one with BQPCOIN_VM_TEST=1"
+    exit 1
+fi
+if [ "$(id -u)" != 0 ]; then exec sudo -E bash "$0" "$@"; fi
+units=(bqpcoin.service bqpcoin-health.service bqpcoin-health.timer bqpcoin-status.service)
+paths=(/usr/local/bin/bqpcoin /usr/local/lib/bqpcoin /var/lib/bqpcoin /etc/default/bqpcoin /run/bqpcoin-health
+    /bqpcoin.swap "${units[@]/#//etc/systemd/system/}" /etc/systemd/system/bqpcoin.service.d /etc/systemd/system/bqpcoin-health.service.d)
+for p in "${paths[@]}" /opt/bqpcoin; do
+    if [ -e "$p" ] || [ -L "$p" ]; then
+        echo "  refused: $p exists; this test would change or remove it"
+        exit 1
+    fi
+done
+if id bqpcoin >/dev/null 2>&1; then echo "  refused: a user bqpcoin exists"; exit 1; fi
+cp /etc/fstab "$tmp/fstab"
+cleanup_node() {
+    if [ "$fails" != 0 ]; then
+        echo "  diagnostics:"; journalctl -u 'bqpcoin*' -n 40 --no-pager 2>&1 | sed 's/^/    | /'
+    fi
+    systemctl disable --now "${units[@]}" 2>/dev/null || true
+    swapoff /bqpcoin.swap 2>/dev/null || true
+    cmp -s "$tmp/fstab" /etc/fstab || cp "$tmp/fstab" /etc/fstab
+    rm -rf "${paths[@]}" "$tmp"
+    userdel bqpcoin 2>/dev/null || true
+    systemctl daemon-reload
+}
+trap cleanup_node EXIT
+cp -r "$root/permanent" "$tmp/permanent"
+setup() { bash "$tmp/permanent/setup-node.sh" "$@"; }
+prop() { systemctl show --property "$1" --value bqpcoin.service; }
+page() { curl -s --max-time 10 http://127.0.0.1:19335/; }
+field() { python3 -c 'import json,sys; print(json.load(sys.stdin).get(sys.argv[1]))' "$1"; }
+# wait_for SECONDS COMMAND...
+wait_for() { local n=$1; shift; for _ in $(seq "$n"); do if "$@" >/dev/null 2>&1; then return 0; fi; sleep 1; done; return 1; }
+
+arch=$(uname -m)
+mkdir -p "$tmp/bad/v0.1.0-rc.1"
+echo "not bqpcoin" > "$tmp/bad/v0.1.0-rc.1/bqpcoin-0.1.0-rc.1-$arch-linux"
+BQPCOIN_RELEASES=file://$tmp/bad refuses "a wrong download is refused" setup
+contains "  ...for its digest" "$(cat "$tmp/out")" "its SHAKE256 digest is"
+if [ -e /usr/local/bin/bqpcoin ] || [ -e /etc/systemd/system/bqpcoin.service ]; then bad "  ...but something was installed"; else ok "  ...and nothing is installed"; fi
+
+# As on a server with 1 GiB of memory and no swap.
+printf 'MemTotal: 980000 kB\nSwapTotal: 0 kB\n' > "$tmp/meminfo"
+MEMINFO=$tmp/meminfo check "setup, with the published release" setup
+out=$(cat "$tmp/out")
+if [ "$(stat -f -c %T /)" = overlayfs ]; then echo "  (no swap checks: this root filesystem can't hold a swap file)"
+else
+    contains "a small server gets swap" "$(swapon --show=NAME --noheadings)" /bqpcoin.swap
+    contains "  ...also after a reboot" "$(cat /etc/fstab)" "/bqpcoin.swap none swap sw 0 0"
+    [ "$(stat -c %a /bqpcoin.swap)" = 600 ] && ok "  ...which only root reads" || bad "the swap file's mode is $(stat -c %a /bqpcoin.swap)"
+fi
+for u in bqpcoin.service bqpcoin-health.timer bqpcoin-status.service; do
+    if systemctl is-active --quiet "$u" && systemctl is-enabled --quiet "$u"; then ok "$u runs, and will after a reboot"; else bad "$u: $(systemctl is-active "$u"), $(systemctl is-enabled "$u")"; fi
+done
+[ "$(stat -c '%U %a' /var/lib/bqpcoin)" = "bqpcoin 700" ] && ok "the node's data is its own" || bad "/var/lib/bqpcoin: $(stat -c '%U %a' /var/lib/bqpcoin)"
+[ "$(page | field node)" = ok ] && ok "the status page says ok" || bad "the status page says: $(page)"
+[ "$(page | field version)" = 0.1.0-rc.1 ] && ok "  ...and the version" || bad "version: $(page | field version)"
+id=$(page | field node_id)
+contains "setup prints the node ID" "$out" "\"node_id\": \"$id\""
+check "the hourly check accepts the status page" env PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$tmp/permanent" python3 -c 'import watch; watch.fetch("127.0.0.1")'
+check "systemd finds nothing wrong with the units" systemd-analyze verify "${units[@]/#//etc/systemd/system/}"
+
+run=$(prop InvocationID)
+check "setup again" setup
+[ "$(prop InvocationID)" = "$run" ] && ok "  ...leaves the running node alone" || bad "the node was restarted"
+python3 - "$tmp/permanent/nodes.json" "$id" <<'PY'
+import json, sys
+path, node_id = sys.argv[1:]
+d = json.load(open(path))
+d['nodes'] = [{'name': 'seed1', 'host': 'seed1.invalid', 'port': 19333, 'node_id': node_id}]
+json.dump(d, open(path, 'w'))
+PY
+check "setup with a node in nodes.json" setup
+contains "  ...which becomes a seed" "$(tr '\0' ' ' < "/proc/$(prop MainPID)/cmdline")" "--seed $id@seed1.invalid:19333 "
+
+run=$(prop InvocationID)
+kill -9 "$(prop MainPID)"
+restarted() { [ "$(prop InvocationID)" != "$run" ] && systemctl is-active --quiet bqpcoin.service; }
+wait_for 20 restarted && ok "a killed node is started again" || bad "the killed node: $(systemctl is-active bqpcoin.service)"
+
+# A node that says what one says when its disk is full, and runs on.
+mkdir -p /etc/systemd/system/bqpcoin.service.d /etc/systemd/system/bqpcoin-health.service.d
+printf '[Service]\nExecStart=\nExecStart=/bin/sh -c "echo FATAL: chain storage failed: a test; exec sleep 600"\n' > /etc/systemd/system/bqpcoin.service.d/test.conf
+printf '[Service]\nEnvironment=BQPCOIN_HEALTH_MIN_UPTIME=4\n' > /etc/systemd/system/bqpcoin-health.service.d/test.conf
+systemctl daemon-reload; systemctl restart bqpcoin.service; run=$(prop InvocationID)
+systemctl start bqpcoin-health.service
+if restarted; then bad "a failed store: restarted at once"; else ok "a failed store: not restarted at once"; fi
+[ "$(page | field node)" = "storage failed" ] && ok "  ...the status page says so" || bad "the status page says: $(page)"
+rm /etc/systemd/system/bqpcoin.service.d/test.conf; systemctl daemon-reload; sleep 4
+systemctl start bqpcoin-health.service
+restarted && ok "  ...then restarted" || bad "  ...never restarted"
+well() { systemctl start bqpcoin-health.service; [ "$(page | field node)" = ok ]; }
+wait_for 15 well && ok "  ...and well" || bad "the status page says: $(page)"
+
+# Another server, with this node's saved identity.
+cp /var/lib/bqpcoin/identity.key "$tmp/saved.key"
+head -c 64 /dev/urandom > "$tmp/other.key"
+refuses "another identity isn't put over this one" setup --identity "$tmp/other.key"
+cmp -s "$tmp/saved.key" /var/lib/bqpcoin/identity.key && ok "  ...which is still there" || bad "identity.key changed"
+systemctl stop bqpcoin.service; rm -rf /var/lib/bqpcoin
+check "setup on a new server with a saved identity" setup --identity "$tmp/saved.key"
+[ "$(page | field node_id)" = "$id" ] && ok "  ...keeps the node ID" || bad "the node ID is now $(page | field node_id)"
+rm /var/lib/bqpcoin/identity.key
+check "a running node whose identity is replaced" setup --identity "$tmp/other.key"
+[ "$(page | field node_id)" != "$id" ] && ok "  ...is restarted with the new one" || bad "it still runs as $id"
+finish
