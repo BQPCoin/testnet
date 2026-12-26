@@ -23,7 +23,9 @@
 # restarted only if something of its own changed.
 #
 # --identity FILE   for a server that replaces another: start with that
-#                   node's saved identity.key, so the node ID stays the same
+#                   node's saved identity.key (-: from standard input), so
+#                   the node ID stays the same. README.md, "A node's
+#                   identity", has the commands
 #
 # BQPCOIN_RELEASES overrides where releases are downloaded from, and MEMINFO
 # replaces /proc/meminfo (tests).
@@ -45,7 +47,7 @@ die() { echo "setup-node: $*" >&2; exit 1; }
 identity=""
 while [ $# -gt 0 ]; do
     case $1 in
-        --identity) identity=${2:-}; [ -f "$identity" ] || die "--identity needs a file"; shift 2;;
+        --identity) identity=${2:-}; [ "$identity" = - ] || [ -f "$identity" ] || die "--identity needs a file, or - for standard input"; shift 2;;
         *) die "unknown option $1 (there is only --identity FILE)";;
     esac
 done
@@ -63,9 +65,12 @@ case $arch in
     aarch64) want=$digest_aarch64;;
     *) die "there is no release binary for $arch";;
 esac
+stage=$(mktemp -d)  # root's alone
+trap 'rm -rf "$stage"' EXIT
 if [ -n "$identity" ]; then
-    [ "$(stat -c %s "$identity")" = 64 ] || die "$identity isn't an identity.key (they have 64 bytes)"
-    [ ! -e "$data/identity.key" ] || cmp -s "$identity" "$data/identity.key" \
+    cat "$identity" > "$stage/identity.key"
+    [ "$(stat -c %s "$stage/identity.key")" = 64 ] || die "$identity isn't an identity.key (they have 64 bytes)"
+    [ ! -e "$data/identity.key" ] || cmp -s "$stage/identity.key" "$data/identity.key" \
         || die "this node already has another identity, $data/identity.key"
 fi
 # On every Ubuntu server image but some minimal ones.
@@ -77,8 +82,6 @@ for tool in curl openssl python3; do
 done
 seeds=$(python3 "$here/nodes.py" seeds)
 
-stage=$(mktemp -d)
-trap 'rm -rf "$stage"' EXIT
 digest() { openssl dgst -shake256 -xoflen 32 -r "$1" | cut -d' ' -f1; }
 if [ -x "$bin" ] && [ "$(digest "$bin")" = "$want" ]; then
     cp "$bin" "$stage/bqpcoin"
@@ -121,7 +124,7 @@ for unit in bqpcoin-health.service bqpcoin-health.timer bqpcoin-status.service; 
 done
 changed=""  # from here on, what the node itself runs with
 if [ -n "$identity" ] && [ ! -e "$data/identity.key" ]; then
-    install -o bqpcoin -g bqpcoin -m 600 "$identity" "$data/identity.key"
+    install -o bqpcoin -g bqpcoin -m 600 "$stage/identity.key" "$data/identity.key"
     changed=yes
 fi
 put 755 "$stage/bqpcoin" "$bin"
@@ -163,7 +166,7 @@ For permanent/nodes.json:
 Next:
 * Let TCP 19333 (peers) and 19335 (status page) through the provider's
   firewall, if it has one.
-* Save this node's identity somewhere safe and private. Releases will know
-  the node by it, and it can't be made again:
-    sudo base64 -w0 $data/identity.key
+* Save this node's identity, $data/identity.key. Releases will know
+  the node by it, and it can't be made again. How to, without showing it:
+  https://github.com/BQPCoin/testnet#a-nodes-identity
 DONE

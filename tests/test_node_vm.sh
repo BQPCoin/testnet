@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # permanent/setup-node.sh on a stand-in server (this machine, as root; CI
 # uses sudo), with the published release: what it installs, a second run, a
-# crash, a failed chain store, a wrong download, a restored identity.
+# crash, a failed chain store, a wrong download, and an identity saved and
+# put on another server as README.md says. Needs openssh-server.
 #
 # It changes the machine: it creates, then removes, the user bqpcoin, the
 # node's services, and the paths below. So it runs only on a disposable
@@ -31,6 +32,7 @@ cleanup_node() {
     if [ "$fails" != 0 ]; then
         echo "  diagnostics:"; journalctl -u 'bqpcoin*' -n 40 --no-pager 2>&1 | sed 's/^/    | /'
     fi
+    if [ -e "$tmp/ssh/pid" ]; then kill "$(cat "$tmp/ssh/pid")"; fi
     systemctl disable --now "${units[@]}" 2>/dev/null || true
     swapoff /bqpcoin.swap 2>/dev/null || true
     cmp -s "$tmp/fstab" /etc/fstab || cp "$tmp/fstab" /etc/fstab
@@ -107,15 +109,55 @@ systemctl start bqpcoin-health.service
 restarted && ok "  ...then restarted" || bad "  ...never restarted"
 well() { systemctl start bqpcoin-health.service; [ "$(page | field node)" = ok ]; }
 wait_for 15 well && ok "  ...and well" || bad "the status page says: $(page)"
+# Another failed store, on a node that is then stopped on purpose.
+prop InvocationID | tr -d '\n' > /run/bqpcoin-health/storage-failed
+systemctl stop bqpcoin.service; sleep 4; systemctl start bqpcoin-health.service
+[ "$(prop ActiveState)" = inactive ] && ok "a node that was stopped isn't restarted" || bad "the stopped node: $(prop ActiveState)"
+systemctl start bqpcoin.service
 
-# Another server, with this node's saved identity.
-cp /var/lib/bqpcoin/identity.key "$tmp/saved.key"
+# The identity, saved and put on another server with README.md's own commands
+# ("A node's identity"), over SSH. This machine is both servers, $tmp/own is
+# the operator's computer, and the login is that of whoever started the test.
+login=${SUDO_USER:-root}
+mapfile -t steps < <(sed -n "/^### A node's identity/,/^### Joining/p" "$root/README.md" | sed -n '/^```bash/,/^```/{/^```/!p}' \
+    | sed "s/USER@\(NEW_\)\?SERVER/$login@server/; s/NAME/seed1/; s#cd testnet#cd $tmp#")
+[ ${#steps[@]} = 4 ] && ok "README.md gives four commands" || bad "README.md gives ${#steps[@]} commands, not the four this test runs"
+mkdir "$tmp/ssh" "$tmp/bin" "$tmp/own"
+[ -d /run/sshd ] || { paths+=(/run/sshd); install -d -m 755 /run/sshd; }
+chmod 755 "$tmp" "$tmp/ssh"  # the login's session reads them
+for k in host user; do ssh-keygen -q -t ed25519 -N '' -f "$tmp/ssh/$k"; done
+printf '%s\n' "ListenAddress 127.0.0.1:19022" "HostKey $tmp/ssh/host" "AuthorizedKeysFile $tmp/ssh/user.pub" "StrictModes no" \
+    "PasswordAuthentication no" "UsePAM yes" "PidFile $tmp/ssh/pid" > "$tmp/ssh/sshd_config"
+printf '%s\n' "Host server" "HostName 127.0.0.1" "Port 19022" "IdentityFile $tmp/ssh/user" "IdentitiesOnly yes" \
+    "UserKnownHostsFile $tmp/ssh/known_hosts" "StrictHostKeyChecking accept-new" > "$tmp/ssh/config"
+printf '#!/bin/sh\nexec %s -F %s "$@"\n' "$(command -v ssh)" "$tmp/ssh/config" > "$tmp/bin/ssh"; chmod +x "$tmp/bin/ssh"
+check "an SSH server, for $login" /usr/sbin/sshd -f "$tmp/ssh/sshd_config"
+# step N: README.md's command N, on the operator's computer.
+step() {
+    check "$2: ${steps[$1]}" env -C "$tmp/own" PATH="$tmp/bin:$PATH" bash -c "${steps[$1]}"
+    cat "$tmp/out" >> "$tmp/shown"
+}
+cp /var/lib/bqpcoin/identity.key "$tmp/original.key"
+step 0 "saving it"
+step 1 "checking it"
+contains "  ...says 64" "$(cat "$tmp/out")" "64 seed1.identity.key"
+cmp -s "$tmp/original.key" "$tmp/own/seed1.identity.key" && ok "  ...and it is the very file" || bad "the saved identity isn't the node's"
+[ "$(stat -c %a "$tmp/own/seed1.identity.key")" = 600 ] && ok "  ...which only its owner can read" || bad "its mode is $(stat -c %a "$tmp/own/seed1.identity.key")"
+step 2 "stopping the old server's node"
+[ "$(prop ActiveState)" = inactive ] && ok "  ...it has stopped" || bad "the old node: $(prop ActiveState)"
+mv /var/lib/bqpcoin "$tmp/old-server"
+step 3 "on a new server"
+[ "$(page | field node_id)" = "$id" ] && ok "  ...the node ID is the same" || bad "the node ID is now $(page | field node_id)"
+contains "  ...and setup prints it" "$(cat "$tmp/shown")" "\"node_id\": \"$id\""
+for form in "base64 -w0" "od -An -v -tx1"; do
+    lacks "none of this showed the key (${form%% *})" "$(cat "$tmp/shown"; echo "$out")" "$($form "$tmp/original.key" | tr -d ' \n')"
+done
+
 head -c 64 /dev/urandom > "$tmp/other.key"
 refuses "another identity isn't put over this one" setup --identity "$tmp/other.key"
-cmp -s "$tmp/saved.key" /var/lib/bqpcoin/identity.key && ok "  ...which is still there" || bad "identity.key changed"
-systemctl stop bqpcoin.service; rm -rf /var/lib/bqpcoin
-check "setup on a new server with a saved identity" setup --identity "$tmp/saved.key"
-[ "$(page | field node_id)" = "$id" ] && ok "  ...keeps the node ID" || bad "the node ID is now $(page | field node_id)"
+cmp -s "$tmp/original.key" /var/lib/bqpcoin/identity.key && ok "  ...which is still there" || bad "identity.key changed"
+head -c 88 /dev/urandom > "$tmp/long.key"
+refuses "a file that isn't an identity" setup --identity "$tmp/long.key"
 rm /var/lib/bqpcoin/identity.key
 check "a running node whose identity is replaced" setup --identity "$tmp/other.key"
 [ "$(page | field node_id)" != "$id" ] && ok "  ...is restarted with the new one" || bad "it still runs as $id"

@@ -53,27 +53,67 @@ workflows touch them.
    everything it sets up.
 3. Let TCP 19333 (peers) and 19335 (the status page) through the provider's
    firewall, if it has one.
-4. Save the node's `identity.key`, as the script says at the end, and keep
-   it private. Releases will know the node by it.
+4. Save the node's [identity](#a-nodes-identity).
 5. Add the entry it prints to `permanent/nodes.json`. `host` can be a DNS
    name with an A record. A name is better than an address: it can be
    pointed at another server later.
 6. Once that is on `main`, run `git pull && sudo permanent/setup-node.sh`
    on every node, so that they all have each other as seeds.
 
-To join before a release has these nodes as default seeds, pass each one to
+### A node's identity
+
+`/var/lib/bqpcoin/identity.key` is the node's private key: 64 bytes, which
+can't be made again. Releases will know the node by it, and whoever has it
+can pose as the node. So copy the file itself, and never display it: a
+terminal's history or a recorded session would keep it.
+
+**To save it**, on your own computer, with the server's name and login, and a
+NAME for the file:
+
+```bash
+(umask 077 && ssh USER@SERVER sudo cat /var/lib/bqpcoin/identity.key > NAME.identity.key)
+wc -c NAME.identity.key
+```
+
+The second command must say 64. Only you can read the file. Keep it on an
+encrypted disk, or in a password manager that takes files, and out of this
+repository. (If it says 0, `sudo` there wants a password, which this can't
+give it: use root's login.)
+
+**To put it on a new server** that replaces the node's old one, stop the old
+one first, if it still runs: two nodes can't share an identity. On the new
+one, clone this repository, but don't run the script there: without
+`--identity` it would make a new one. Then, again on your own computer:
+
+```bash
+ssh USER@SERVER sudo systemctl disable --now bqpcoin
+ssh USER@NEW_SERVER "cd testnet && sudo permanent/setup-node.sh --identity -" < NAME.identity.key
+```
+
+The second command sets the server up, and prints the same node ID as
+before. Point the node's DNS name at the new server. Seeds are looked up
+again as needed, so nobody has to change anything.
+
+### Joining
+
+Until a release has these nodes as default seeds, pass each one to
 `bqpcoin node --network test` as `--seed NODE_ID@HOST:19333`.
 
-### Updating or replacing one
+**With `v0.1.0-rc.1`, joining makes your IP address public**, even if you
+accept no connections. A node of that release announces its listening port
+whether or not anyone can reach it. Its peers record your address, that port
+and your node ID, and pass them on to others. The node ID stays the same for
+as long as you keep the data directory. No option of that release prevents
+this; [BQPCoin/BQPCoin#53](https://github.com/BQPCoin/BQPCoin/pull/53) is
+the fix, for the next one. With any release, the nodes you connect to see
+your address. Only a VPN or the like hides it from them.
 
-* **A new release:** put its version and the digests of its two binaries
-  (`openssl dgst -shake256 -xoflen 32 FILE`, once the files match the
-  release's own checksums) in `permanent/setup-node.sh`. Then run
-  `git pull && sudo permanent/setup-node.sh` on one node after the other.
-* **A new server for a node:** stop the old one, then run
-  `sudo permanent/setup-node.sh --identity FILE` on the new one, with the
-  saved `identity.key`, and point the DNS name at it. Seeds are looked up
-  again as needed, so nobody has to change anything.
+### Updating one
+
+For a new release, put its version and the digests of its two binaries
+(`openssl dgst -shake256 -xoflen 32 FILE`, once the files match the
+release's own checksums) in `permanent/setup-node.sh`. Then run
+`git pull && sudo permanent/setup-node.sh` on one node after the other.
 
 ### What is public
 
@@ -102,7 +142,7 @@ without activity here, as it does the safeguard (below).
 | a node can't store blocks | The disk is full, or failing (`df -h /var/lib/bqpcoin`, `dmesg`). A node on a full disk is restarted by itself, within about ten minutes, once 256 MiB are free |
 | a node isn't running, or doesn't answer | On the server: `journalctl -u bqpcoin -n 50` |
 | a status is old | On the server: `journalctl -u bqpcoin-health -n 50` and `systemctl status bqpcoin-health.timer` |
-| a node ID isn't the one in `nodes.json` | The node lost its `identity.key` and made a new one. On the server, delete `/var/lib/bqpcoin/identity.key` and run `sudo permanent/setup-node.sh --identity FILE` with the saved one |
+| a node ID isn't the one in `nodes.json` | The node lost its `identity.key` and made a new one. On the server, `sudo rm /var/lib/bqpcoin/identity.key`, then put the saved one there as on [a new server](#a-nodes-identity) |
 | a node has had no peers for N min | It reaches no other node, nor they it. Check that the others are up, that the server can connect out, and that `git pull && sudo permanent/setup-node.sh` was run on it since they were added to `nodes.json` |
 | a node is behind | Nothing if it was just set up or restarted: it is catching up. Otherwise see its log, and whether its status page shows any peers |
 | a chain wasn't compared | The node's status shows too few blocks: run `git pull && sudo permanent/setup-node.sh` on its server |
@@ -287,8 +327,9 @@ The VM tests (`test_vm.sh`, `test_node_vm.sh`, and half of
 `test_vm_preflight.sh`) change the machine: they need root, and create and
 then remove a user `bqpcoin`, `/opt/bqpcoin`, two `/var/lib/bqpcoin-*`
 directories and `/etc/profile.d/bqpcoin.sh`, or a permanent node with its
-services. They run only with `BQPCOIN_VM_TEST=1` on a
-disposable machine; CI sets it on its fresh runners. Without it,
+services. `test_node_vm.sh` also needs `openssh-server`. They run only with
+`BQPCOIN_VM_TEST=1` on a disposable machine; CI sets it on its fresh
+runners. Without it,
 `tests/run.sh` skips them. Even with it, they refuse to start if any of
 those paths already exists, so they only ever remove what they made.
 
@@ -298,8 +339,9 @@ Run everything else locally with `tests/run.sh`. The suite covers:
   another ingress rule refused;
 * a permanent node, set up for real on a stand-in server with the published
   release: a wrong download refused, a second run that changes nothing, a
-  killed node and one whose chain store failed (both restarted), and a saved
-  identity restored on a new server;
+  killed node and one whose chain store failed (both restarted), one that
+  was stopped (left alone), and its identity saved and put on a new server
+  over SSH, by the commands given above;
 * what a node says of itself: blocks that lead up to its tip, also when it
   changes chains between two questions, its disk use in steps of 10%, and
   since when it has had no peers;

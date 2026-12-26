@@ -5,7 +5,8 @@
    Such a node prints "FATAL: chain storage failed" and runs on: it answers
    its RPC, but stores no block until it is restarted. systemd sees nothing
    wrong, so this restarts it: only when the disk has room, since a node
-   can't start on a full one, and at most every ten minutes.
+   can't start on a full one, and at most every ten minutes. A node that
+   somebody stopped stays stopped.
 2. Writes /run/bqpcoin-health/status.json, which the status page serves to
    anyone: the node's height and latest blocks, how many peers it has or
    since when it has none, and how full the disk is. It doesn't say who the
@@ -105,7 +106,7 @@ def main():
     if storage_failed(unit('InvocationID')):
         status['node'] = 'storage failed'
         uptime = time.monotonic() - int(unit('ActiveEnterTimestampMonotonic')) / 1e6
-        if free >> 20 >= ROOM_MIB and uptime >= MIN_UPTIME:
+        if unit('ActiveState') == 'active' and free >> 20 >= ROOM_MIB and uptime >= MIN_UPTIME:
             print('<4>the chain store failed: restarting the node', file=sys.stderr)
             run('systemctl', 'restart', 'bqpcoin.service')
     new = RUN / 'status.json.new'
