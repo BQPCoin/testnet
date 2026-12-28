@@ -67,18 +67,19 @@ can't be made again. Releases will know the node by it, and whoever has it
 can pose as the node. So copy the file itself, and never display it: a
 terminal's history or a recorded session would keep it.
 
-**To save it**, on your own computer, with the server's name and login, and a
-NAME for the file:
+**To save it**, run this on your own computer, in a clone of this repository,
+with the server's name and login, and a NAME for the file:
 
 ```bash
-(umask 077 && ssh USER@SERVER sudo cat /var/lib/bqpcoin/identity.key > NAME.identity.key)
-wc -c NAME.identity.key
+permanent/save-identity.sh USER@SERVER ~/NAME.identity.key
 ```
 
-The second command must say 64. Only you can read the file. Keep it on an
+It says `saved` once the whole key is in that file, which only you can read.
+If anything goes wrong it leaves no file, and it never changes one that is
+already there, so trying again can't cost you a backup. Keep the file on an
 encrypted disk, or in a password manager that takes files, and out of this
-repository. (If it says 0, `sudo` there wants a password, which this can't
-give it: use root's login.)
+repository. (If `sudo` on the server wants a password, which this can't give
+it, use root's login.)
 
 **To put it on a new server** that replaces the node's old one, stop the old
 one first, if it still runs: two nodes can't share an identity. On the new
@@ -87,12 +88,15 @@ one, clone this repository, but don't run the script there: without
 
 ```bash
 ssh USER@SERVER sudo systemctl disable --now bqpcoin
-ssh USER@NEW_SERVER "cd testnet && sudo permanent/setup-node.sh --identity -" < NAME.identity.key
+ssh USER@NEW_SERVER "cd testnet && sudo permanent/setup-node.sh --identity -" < ~/NAME.identity.key
 ```
 
 The second command sets the server up, and prints the same node ID as
 before. Point the node's DNS name at the new server. Seeds are looked up
-again as needed, so nobody has to change anything.
+again as needed, so nobody has to change anything. Delete the old server only
+once DNS caches have dropped its address, which takes the record's TTL. Until
+then nodes may still connect to that address, and whoever has it next would
+see theirs.
 
 ### Joining
 
@@ -157,6 +161,7 @@ without activity here, as it does the safeguard (below).
 | `testnet.json` | The hosts and their zones, the machine types, image, Rust toolchain |
 | `permanent/nodes.json`, `permanent/nodes.py` | The permanent testnet's nodes, and the script that checks the list |
 | `permanent/setup-node.sh` | Sets up or updates a permanent node on an Ubuntu 24.04 server, with the systemd units beside it |
+| `permanent/save-identity.sh` | Run on the operator's own computer: saves a node's private key from its server, never showing it or changing a file that is there |
 | `permanent/health`, `permanent/status-page` | On each permanent node: its check of itself, every minute, and the public page that shows the result |
 | `permanent/watch.py` | The hourly check of the permanent nodes, from outside |
 | `setup/bootstrap.sh` | The one-time project setup (run by the project's owner) |

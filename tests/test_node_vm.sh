@@ -121,32 +121,40 @@ systemctl start bqpcoin.service
 login=${SUDO_USER:-root}
 mapfile -t steps < <(sed -n "/^### A node's identity/,/^### Joining/p" "$root/README.md" | sed -n '/^```bash/,/^```/{/^```/!p}' \
     | sed "s/USER@\(NEW_\)\?SERVER/$login@server/; s/NAME/seed1/; s#cd testnet#cd $tmp#")
-[ ${#steps[@]} = 4 ] && ok "README.md gives four commands" || bad "README.md gives ${#steps[@]} commands, not the four this test runs"
+[ ${#steps[@]} = 3 ] && ok "README.md gives three commands" || bad "README.md gives ${#steps[@]} commands, not the three this test runs"
 mkdir "$tmp/ssh" "$tmp/bin" "$tmp/own"
 [ -d /run/sshd ] || { paths+=(/run/sshd); install -d -m 755 /run/sshd; }
 chmod 755 "$tmp" "$tmp/ssh"  # the login's session reads them
 for k in host user; do ssh-keygen -q -t ed25519 -N '' -f "$tmp/ssh/$k"; done
 printf '%s\n' "ListenAddress 127.0.0.1:19022" "HostKey $tmp/ssh/host" "AuthorizedKeysFile $tmp/ssh/user.pub" "StrictModes no" \
     "PasswordAuthentication no" "UsePAM yes" "PidFile $tmp/ssh/pid" > "$tmp/ssh/sshd_config"
-printf '%s\n' "Host server" "HostName 127.0.0.1" "Port 19022" "IdentityFile $tmp/ssh/user" "IdentitiesOnly yes" \
+# "server" is that SSH server, and nothing answers at "gone".
+printf '%s\n' "Host server" "Port 19022" "Host gone" "Port 19023" "Host *" "HostName 127.0.0.1" "IdentityFile $tmp/ssh/user" "IdentitiesOnly yes" \
     "UserKnownHostsFile $tmp/ssh/known_hosts" "StrictHostKeyChecking accept-new" > "$tmp/ssh/config"
 printf '#!/bin/sh\nexec %s -F %s "$@"\n' "$(command -v ssh)" "$tmp/ssh/config" > "$tmp/bin/ssh"; chmod +x "$tmp/bin/ssh"
 check "an SSH server, for $login" /usr/sbin/sshd -f "$tmp/ssh/sshd_config"
-# step N: README.md's command N, on the operator's computer.
-step() {
-    check "$2: ${steps[$1]}" env -C "$tmp/own" PATH="$tmp/bin:$PATH" bash -c "${steps[$1]}"
-    cat "$tmp/out" >> "$tmp/shown"
+# own COMMAND: on the operator's computer, in a clone of this repository.
+own() { env -C "$root" HOME="$tmp/own" PATH="$tmp/bin:$PATH" bash -c "$1"; }
+# step N: README.md's command N.
+step() { check "$2: ${steps[$1]}" own "${steps[$1]}"; cat "$tmp/out" >> "$tmp/shown"; }
+# unsaved DESCRIPTION COMMAND: it must fail, and change none of the operator's files.
+unsaved() {
+    local before; before=$(state "$tmp/own")
+    refuses "$1: $2" own "$2"; cat "$tmp/out" >> "$tmp/shown"
+    [ "$(state "$tmp/own")" = "$before" ] && ok "  ...and changes nothing" || bad "there is now: $(state "$tmp/own")"
 }
 cp /var/lib/bqpcoin/identity.key "$tmp/original.key"
-step 0 "saving it"
-step 1 "checking it"
-contains "  ...says 64" "$(cat "$tmp/out")" "64 seed1.identity.key"
+unsaved "saving it from a server that is down" "${steps[0]/@server/@gone}"
+step 0 "saving it, at the second try"
+contains "  ...says so" "$(cat "$tmp/out")" "saved: $tmp/own/seed1.identity.key"
 cmp -s "$tmp/original.key" "$tmp/own/seed1.identity.key" && ok "  ...and it is the very file" || bad "the saved identity isn't the node's"
 [ "$(stat -c %a "$tmp/own/seed1.identity.key")" = 600 ] && ok "  ...which only its owner can read" || bad "its mode is $(stat -c %a "$tmp/own/seed1.identity.key")"
-step 2 "stopping the old server's node"
+unsaved "saving it again" "${steps[0]}"
+unsaved "saving it again from a server that is down" "${steps[0]/@server/@gone}"
+step 1 "stopping the old server's node"
 [ "$(prop ActiveState)" = inactive ] && ok "  ...it has stopped" || bad "the old node: $(prop ActiveState)"
 mv /var/lib/bqpcoin "$tmp/old-server"
-step 3 "on a new server"
+step 2 "on a new server"
 [ "$(page | field node_id)" = "$id" ] && ok "  ...the node ID is the same" || bad "the node ID is now $(page | field node_id)"
 contains "  ...and setup prints it" "$(cat "$tmp/shown")" "\"node_id\": \"$id\""
 for form in "base64 -w0" "od -An -v -tx1"; do
