@@ -93,10 +93,11 @@ ssh USER@NEW_SERVER "cd testnet && sudo permanent/setup-node.sh --identity -" < 
 
 The second command sets the server up, and prints the same node ID as
 before. Point the node's DNS name at the new server. Seeds are looked up
-again as needed, so nobody has to change anything. Delete the old server only
-once DNS caches have dropped its address, which takes the record's TTL. Until
-then nodes may still connect to that address, and whoever has it next would
-see theirs.
+again as needed, so nobody has to change anything. Keep the old server, with
+its node stopped, for the record's TTL and 3 more days before you delete it.
+Until then DNS may still send nodes to its address, and whoever has that next
+would see theirs. (A DNS cache that can't reach the name's own servers may
+give out an expired answer for days.)
 
 ### Joining
 
