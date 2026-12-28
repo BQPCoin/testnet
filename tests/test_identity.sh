@@ -60,12 +60,27 @@ for sig in HUP INT TERM; do
     ssh_gives key 0; echo "kill -$sig \$PPID" > "$tmp/meanwhile"
     unsaved "stopped by SIG$sig" seed2
 done
-echo "cp '$tmp/key' '$own/seed3'" > "$tmp/meanwhile"
-ssh_gives "another key" 0; refuses "a file that somebody else makes meanwhile" save "$own/seed3"
-cmp -s "$tmp/key" "$own/seed3" && ok "  ...is left alone" || bad "seed3 was replaced"
+# Something gets the name meanwhile: a file, a directory, a symlink to one or
+# to nothing. (Whatever ln were to put in it would then be the wrong path.)
+mkdir "$tmp/elsewhere"; others=$(ls -A "$own")
+for make in "cp '$tmp/key'" mkdir "ln -s '$tmp/elsewhere'" "ln -s '$tmp/nowhere'"; do
+    echo "$make '$own/a name'" > "$tmp/meanwhile"
+    ssh_gives "another key" 0; refuses "a name that is taken meanwhile (${make/"$tmp/"/})" save "$own/a name"
+    lacks "  ...and says nothing is saved" "$(cat "$tmp/out")" "saved: "
+    if [ -f "$own/a name" ]; then cmp -s "$tmp/key" "$own/a name" && ok "  ...the file is left alone" || bad "it was replaced"
+    elif [ -d "$own/a name" ]; then [ -z "$(ls -A "$own/a name/")" ] && ok "  ...the directory stays empty" || bad "in it: $(ls -A "$own/a name/")"
+    else [ -L "$own/a name" ] && [ ! -e "$tmp/nowhere" ] && ok "  ...the symlink still leads nowhere" || bad "it wrote through the symlink"; fi
+    rm -r "${own:?}/a name"
+    [ "$(ls -A "$own")" = "$others" ] && ok "  ...and nothing else is left" || bad "left: $(ls -A "$own")"
+done
 rm "$tmp/meanwhile"
 ssh_gives key 0; check "after all that, a retry works" save "$own/seed2"
 cmp -s "$tmp/key" "$own/seed2" && ok "  ...it is the very key" || bad "seed2 isn't the key"
+# A slash at the end is no part of the name; and FILE may be in the current directory.
+check "a name with a slash at its end" save "$own/seed5/"
+[ "$(cat "$tmp/out")" = "saved: $own/seed5" ] && ok "  ...is saved without it, and it says so" || bad "it says: $(cat "$tmp/out")"
+cd "$own"; check "a name alone" save seed6; cd - > /dev/null
+for f in seed5 seed6; do cmp -s "$tmp/key" "$own/$f" && [ "$(stat -c %a "$own/$f")" = 600 ] && ok "  ...$f is the very key, for its owner only" || bad "$f isn't"; done
 
 # Where it can't save, or mustn't, it doesn't even connect.
 : > "$tmp/calls"; ln -s "$root/permanent" "$tmp/shortcut"
