@@ -25,12 +25,12 @@ esac
 # that ln can be told the directory to link it into. Told FILE itself, it would
 # put the key inside a directory that has got that name by then. As it is, it
 # fails if anything has: unlike mv or cp, it replaces nothing.
-umask 077
 new=$(mktemp -d "$dir/.identity.XXXXXX")
 trap 'rm -rf "$new"' EXIT
 trap 'exit 1' HUP INT TERM
 ssh -n "$server" sudo cat /var/lib/bqpcoin/identity.key > "$new/$name" \
     || die "couldn't read the key on $server, so nothing was saved (if sudo wants a password there, use root's login)"
 [ "$(wc -c < "$new/$name")" -eq 64 ] || die "what came from $server isn't a key, which has 64 bytes, so nothing was saved"
+chmod 600 "$new/$name"  # a umask wouldn't do: a directory's default ACLs override it
 ln "$new/$name" "$dir/" || die "couldn't make $file, so nothing was saved"
 echo "saved: $file"

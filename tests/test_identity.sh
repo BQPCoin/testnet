@@ -44,6 +44,13 @@ for form in "base64 -w0" "od -An -v -tx1"; do
     lacks "  ...and never shown (${form%% *})" "$(cat "$tmp/out")" "$($form "$tmp/key" | tr -d ' \n')"
 done
 
+# In a directory that lets others in by default, whatever the umask is.
+if command -v setfacl > /dev/null; then
+    mkdir "$tmp/shared"; setfacl -d -m g::rwx,o::rwx "$tmp/shared"
+    check "a key is saved where new files are open to all" save "$tmp/shared/seed1"
+    [ "$(stat -c %a "$tmp/shared/seed1")" = 600 ] && ok "  ...and only its owner can read it" || bad "its mode is $(stat -c %a "$tmp/shared/seed1")"
+else echo "  skipped: a directory with default ACLs (there is no setfacl)"; fi
+
 # Onto a file that is there: a backup, one that others can read, a symlink.
 cp "$tmp/key" "$own/older"; chmod 644 "$own/older"; ln -s "$tmp/nowhere" "$own/link"
 for f in seed1 older link; do
