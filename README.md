@@ -60,6 +60,35 @@ workflows touch them.
 6. Once that is on `main`, run `git pull && sudo permanent/setup-node.sh`
    on every node, so that they all have each other as seeds.
 
+### Connecting a miner
+
+Without one there are no blocks. Set it up once the hourly check finds
+nothing wrong with the nodes, on another machine that stays on (many
+providers of servers forbid mining). [OPERATING.md](https://github.com/BQPCoin/BQPCoin/blob/main/docs/OPERATING.md)
+says how to verify the release and what a node needs. Start one of the same
+release as the nodes, with one `--seed` for each of them:
+
+```bash
+bqpcoin node --network test --datadir DIR --seeds-only --seed NODE_ID@HOST:19333
+```
+
+While it runs, make its wallet from a second terminal. Back up the seed that
+this prints, and note the address:
+
+```bash
+bqpcoin wallet create --network test --datadir DIR
+```
+
+Then stop the node (Ctrl-C) and start it again with the same options plus
+`--mine-to ADDRESS --pause-mining-if-isolated 600`. With `--seeds-only` the
+nodes don't pass its address on to others. The pause keeps it from mining a
+chain of its own once it has reached none of them for ten minutes. To see
+what it has done:
+
+```bash
+bqpcoin rpc getmininginfo --network test --datadir DIR
+```
+
 ### A node's identity
 
 `/var/lib/bqpcoin/identity.key` is the node's private key: 64 bytes, which
@@ -105,14 +134,16 @@ may try the address for longer still, but it connects to strangers anyway.)
 Until a release has these nodes as default seeds, pass each one to
 `bqpcoin node --network test` as `--seed NODE_ID@HOST:19333`.
 
-**With `v0.1.0-rc.1`, joining makes your IP address public**, even if you
-accept no connections. A node of that release announces its listening port
-whether or not anyone can reach it. Its peers record your address, that port
-and your node ID, and pass them on to others. The node ID stays the same for
-as long as you keep the data directory. No option of that release prevents
-this; [BQPCoin/BQPCoin#53](https://github.com/BQPCoin/BQPCoin/pull/53) is
-the fix, for the next one. With any release, the nodes you connect to see
-your address. Only a VPN or the like hides it from them.
+**The nodes you connect to see your IP address.** An ordinary node also
+finds others by itself and connects to them. To connect to these nodes
+alone, add `--seeds-only`: then no other node learns your address from
+yours, and these don't pass it on. Only a VPN or the like hides it from them
+too.
+
+Don't join with `v0.1.0-rc.1`, or replace it if you have. Its nodes announce
+a port even if nobody can reach it, so their peers record the address, port
+and node ID, and pass them on to others. No option of that release prevents
+it ([BQPCoin/BQPCoin#53](https://github.com/BQPCoin/BQPCoin/pull/53)).
 
 ### Updating one
 

@@ -50,8 +50,9 @@ field() { python3 -c 'import json,sys; print(json.load(sys.stdin).get(sys.argv[1
 wait_for() { local n=$1; shift; for _ in $(seq "$n"); do if "$@" >/dev/null 2>&1; then return 0; fi; sleep 1; done; return 1; }
 
 arch=$(uname -m)
-mkdir -p "$tmp/bad/v0.1.0-rc.1"
-echo "not bqpcoin" > "$tmp/bad/v0.1.0-rc.1/bqpcoin-0.1.0-rc.1-$arch-linux"
+version=$(sed -n 's/^version=//p' "$root/permanent/setup-node.sh")
+mkdir -p "$tmp/bad/v$version"
+echo "not bqpcoin" > "$tmp/bad/v$version/bqpcoin-$version-$arch-linux"
 BQPCOIN_RELEASES=file://$tmp/bad refuses "a wrong download is refused" setup
 contains "  ...for its digest" "$(cat "$tmp/out")" "its SHAKE256 digest is"
 if [ -e /usr/local/bin/bqpcoin ] || [ -e /etc/systemd/system/bqpcoin.service ]; then bad "  ...but something was installed"; else ok "  ...and nothing is installed"; fi
@@ -71,7 +72,7 @@ for u in bqpcoin.service bqpcoin-health.timer bqpcoin-status.service; do
 done
 [ "$(stat -c '%U %a' /var/lib/bqpcoin)" = "bqpcoin 700" ] && ok "the node's data is its own" || bad "/var/lib/bqpcoin: $(stat -c '%U %a' /var/lib/bqpcoin)"
 [ "$(page | field node)" = ok ] && ok "the status page says ok" || bad "the status page says: $(page)"
-[ "$(page | field version)" = 0.1.0-rc.1 ] && ok "  ...and the version" || bad "version: $(page | field version)"
+[ "$(page | field version)" = "$version" ] && ok "  ...and the version" || bad "version: $(page | field version)"
 id=$(page | field node_id)
 contains "setup prints the node ID" "$out" "\"node_id\": \"$id\""
 [ "$(page | field no_peers_since)" != None ] && ok "a node without peers says since when" || bad "no no_peers_since: $(page)"
