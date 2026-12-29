@@ -154,8 +154,10 @@ may try the address for longer still, but it connects to strangers anyway.)
 
 ### Joining
 
-Until a release has these nodes as default seeds, pass each one to
-`bqpcoin node --network test` as `--seed NODE_ID@HOST:19333`.
+During the trial there is nothing to join from outside: the nodes' addresses
+aren't published. After it, and until a release has these nodes as default
+seeds, pass each one in `permanent/nodes.json` to `bqpcoin node --network test`
+as `--seed NODE_ID@HOST:19333`.
 
 **The nodes you connect to see your IP address.** An ordinary node also
 finds others by itself and connects to them. To connect to these nodes
