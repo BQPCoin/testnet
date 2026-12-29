@@ -21,4 +21,6 @@ jobs:
       - name: Check the permanent nodes
         env:
           GH_TOKEN: ${{ github.token }}
+          # Nodes whose addresses aren't published yet (permanent/nodes.py).
+          PERMANENT_NODES: ${{ secrets.PERMANENT_NODES }}
         run: python3 permanent/watch.py

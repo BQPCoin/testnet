@@ -11,7 +11,7 @@
 #   SHAKE256 digest is the one below;
 # * the user bqpcoin, and /var/lib/bqpcoin, the node's data directory;
 # * bqpcoin.service: the node, started at boot and whenever it ends, with
-#   the nodes of nodes.json as seeds. It doesn't mine;
+#   the listed nodes (nodes.py) as seeds. It doesn't mine;
 # * bqpcoin-health.timer: every minute, recovers the node from a storage
 #   failure and writes its status (permanent/health);
 # * bqpcoin-status.service: that status on TCP 19335, for the hourly check;
@@ -19,8 +19,8 @@
 # * where ufw is active, rules that admit TCP 19333 and 19335.
 #
 # Safe to run again. That is also how to update a node, after a change to
-# nodes.json or to the release below: `git pull`, then run it. The node is
-# restarted only if something of its own changed.
+# the list of nodes or to the release below. The node is restarted only if
+# something of its own changed.
 #
 # --identity FILE   for a server that replaces another: start with that
 #                   node's saved identity.key (-: from standard input), so
@@ -129,7 +129,7 @@ if [ -n "$identity" ] && [ ! -e "$data/identity.key" ]; then
 fi
 put 755 "$stage/bqpcoin" "$bin"
 put 644 "$here/bqpcoin.service" /etc/systemd/system/bqpcoin.service
-printf '# Written by permanent/setup-node.sh from permanent/nodes.json.\nSEEDS="%s"\n' \
+printf '# Written by permanent/setup-node.sh from the list of nodes (permanent/nodes.py).\nSEEDS="%s"\n' \
     "${seeds:---no-default-seeds}" > "$stage/default"
 put 644 "$stage/default" /etc/default/bqpcoin
 
@@ -159,11 +159,13 @@ cat <<DONE
 
 bqpcoin $version is running, with $(wc -w <<<"${seeds//--seed/}") seed(s).
 
-For permanent/nodes.json:
+Its entry in the list of nodes:
   {"name": "NAME", "host": "THIS_SERVERS_DNS_NAME_OR_IPV4", "port": 19333,
    "node_id": "$node_id"}
 
 Next:
+* Add that entry to the private list, not to nodes.json, which is public:
+  https://github.com/BQPCoin/testnet#adding-a-node
 * Let TCP 19333 (peers) and 19335 (status page) through the provider's
   firewall, if it has one.
 * Save this node's identity, $data/identity.key. Releases will know

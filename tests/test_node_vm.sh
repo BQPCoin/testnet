@@ -91,6 +91,10 @@ json.dump(d, open(path, 'w'))
 PY
 check "setup with a node in nodes.json" setup
 contains "  ...which becomes a seed" "$(tr '\0' ' ' < "/proc/$(prop MainPID)/cmdline")" "--seed $id@seed1.invalid:19333 "
+other=bqp1486cb1ad4651375e84be305d9661797a701f50a8f66b0688e9d9e7dfab43dc01225368b8ea225da23468b10fd8b709614fcb4b62b4797c7016cc8ba789f049767690fe02
+echo "[{\"name\": \"seed2\", \"host\": \"seed2.invalid\", \"port\": 19333, \"node_id\": \"$other\"}]" > "$tmp/permanent/private-nodes.json"
+check "setup with a private node" setup
+contains "  ...which becomes a seed too" "$(tr '\0' ' ' < "/proc/$(prop MainPID)/cmdline")" "--seed $id@seed1.invalid:19333 --seed $other@seed2.invalid:19333 "
 
 run=$(prop InvocationID)
 kill -9 "$(prop MainPID)"

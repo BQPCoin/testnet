@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
 """The hourly check of the permanent testnet (.github/workflows/watch.yml).
 
-Looks at every node of nodes.json from outside: whether its peer port
+Looks at every listed node (nodes.py) from outside: whether its peer port
 answers, and what its status page says of the node, the chain and the disk.
 It keeps one GitHub issue: opened when something is wrong, commented on when
 that changes, closed when nothing is wrong any more. README.md ("When the
 hourly check opens an issue") says what to do about each problem.
+
+The issue and the log are public, and a node's address may not be. So both
+name the nodes, and nothing here may show a host, an address or a network.
 
 Needs GITHUB_REPOSITORY, and GH_TOKEN with issues: write. WATCH_PAUSE
 overrides the seconds between two tries (tests).
@@ -122,7 +125,7 @@ def problems(config, seen, now):
         def wrong(key, text):
             found.append((f'{name} {key}', text))
         if ip is None:
-            wrong('dns', f"{name}'s name, {node['host']}, has no IPv4 address in DNS")
+            wrong('dns', f"{name}'s DNS name has no IPv4 address")
             continue
         networks.setdefault(ip.rsplit('.', 2)[0], []).append(name)
         if not port and s is None:
@@ -148,12 +151,12 @@ def problems(config, seen, now):
             wrong('node', f"{name}'s node isn't running, or doesn't answer")
         if 'height' in s:
             if s['node_id'] != node['node_id']:
-                wrong('identity', f"{name}'s node ID isn't the one in nodes.json, so nodes that have it as a seed refuse it")
+                wrong('identity', f"{name}'s node ID isn't the listed one, so nodes that have it as a seed refuse it")
             chain[name] = s
-    for net, names in networks.items():
+    for names in networks.values():
         if len(names) > 1:
-            found.append((f'network {net}', f'{listed(names)} are in one network ({net}.0.0/16): '
-                                            'a node connects to only one of them'))
+            found.append((f"network {' '.join(names)}", f'{listed(names)} are in one network (their addresses share a /16): '
+                                                        'a node connects to only one of them'))
     if not chain:
         return found
     best = max(chain.values(), key=lambda s: s['height'])
@@ -233,7 +236,7 @@ def main():
               + (f"node {s['node']}, height {s.get('height', '?')}, disk at least {s['disk_used_percent']}% full" if s else 'no valid status'))
     found = problems(config, seen, now)
     print('\n'.join(f'PROBLEM: {text}' for _, text in found)
-          or ('nothing is wrong' if config['nodes'] else 'permanent/nodes.json lists no nodes yet'))
+          or ('nothing is wrong' if config['nodes'] else 'no nodes are listed yet'))
     report(found, now)
 
 

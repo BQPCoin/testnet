@@ -60,12 +60,14 @@ PY
 status() { python3 "$tmp/status.py" "$1" "$tmp/nodes/$1.json" "${2:-{\}}" "${3:-}"; }
 id() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["node_id"])' "$tmp/nodes/$1.json"; }
 for n in 1 2 3; do status $n; ids[n]=$(id $n); done
-# list NAME=HOST...: nodes.json with those nodes (N of seedN gives its ID).
-list() {
+# entries NAME=HOST...: those nodes as a JSON list (N of seedN gives its ID).
+entries() {
     local n nodes=""
     for n in "$@"; do nodes+="${nodes:+, }{\"name\": \"${n%=*}\", \"host\": \"${n#*=}\", \"port\": 19333, \"node_id\": \"${ids[${n:4:1}]}\"}"; done
-    echo "{\"alerts\": {\"hours_without_block\": 3, \"disk_percent\": 70}, \"nodes\": [$nodes]}" > "$tmp/permanent/nodes.json"
+    echo "[$nodes]"
 }
+# list NAME=HOST...: nodes.json with those nodes.
+list() { echo "{\"alerts\": {\"hours_without_block\": 3, \"disk_percent\": 70}, \"nodes\": $(entries "$@")}" > "$tmp/permanent/nodes.json"; }
 three() { list seed1=127.1.0.1 seed2=127.2.0.1 seed3=127.3.0.1; }
 
 # GitHub: $tmp/issues.json, and each call that changes something in $tmp/calls.
@@ -95,7 +97,15 @@ else:
 print(json.dumps(result))
 PY
 chmod +x "$tmp/bin/gh"
-watch() { : > "$tmp/calls"; PATH="$tmp/bin:$PATH" GITHUB_REPOSITORY=o/r WATCH_PAUSE="${PAUSE:-0}" python3 "$tmp/permanent/watch.py"; }
+# watch: one check. What it prints and what it sends GitHub is all public, and
+# is kept in $tmp/public.
+watch() {
+    local rc=0
+    : > "$tmp/calls"
+    PATH="$tmp/bin:$PATH" GITHUB_REPOSITORY=o/r WATCH_PAUSE="${PAUSE:-0}" python3 "$tmp/permanent/watch.py" 2>&1 | tee -a "$tmp/public" || rc=$?
+    cat "$tmp/calls" >> "$tmp/public"
+    return $rc
+}
 clean() { rm -f "$tmp/issues.json"; }
 calls() { cat "$tmp/calls"; }
 # quiet DESCRIPTION: it runs and tells GitHub nothing.
@@ -135,7 +145,7 @@ status 1 "{'time': -3700}"; opens "a status an hour old" "seed1's status is 1 h 
 status 1 "{'node': 'storage failed'}"; opens "a failed store" "seed1's node can't store blocks"
 echo "{\"time\": $(date +%s), \"node\": \"no answer\", \"disk_used_percent\": 40}" > "$tmp/nodes/1.json"
 opens "a node that doesn't answer" "seed1's node isn't running, or doesn't answer"
-status 1 "{'id': 9}"; opens "another identity" "seed1's node ID isn't the one in nodes.json"
+status 1 "{'id': 9}"; opens "another identity" "seed1's node ID isn't the listed one"
 echo '{"node": "starting"}' > "$tmp/nodes/1.json"; opens "a status that isn't there yet" "seed1's status page, TCP 19335, gives no valid status"
 status 1 "{'node': 'ok @everyone'}"; opens "a state there is no such thing as" "seed1's status page, TCP 19335, gives no valid status"
 for junk in '<b>@everyone</b>' '[[[[' "{\"time\": 1, \"node\": \"ok\", \"disk_used_percent\": \"@everyone\"}"; do
@@ -178,9 +188,9 @@ status 1 "{'no_peers_since': $((now - 1200))}"; clean; quiet "no peers for 20 mi
 status 1 "{'no_peers_since': $((now - 5400))}"; opens "no peers for an hour and a half" "seed1 has had no peers for 1 h 30 min"
 status 1 "{'no_peers_since': $((now - 9000))}"; quiet "  ...and an hour later, nothing new"
 status 1
-list seed1=127.1.0.1 seed2=127.2.0.1 seed3=no-such-host.invalid; opens "a name that isn't in DNS" "seed3's name, no-such-host.invalid, has no IPv4 address"
+list seed1=127.1.0.1 seed2=127.2.0.1 seed3=no-such-host.invalid; opens "a name that isn't in DNS" "seed3's DNS name has no IPv4 address"
 list seed1=127.1.0.1 seed2=localhost seed3=127.0.0.1; stop 1 2 3
-opens "two nodes in one /16" "seed2 and seed3 are in one network (127.0.0.0/16)"
+opens "two nodes in one /16" "seed2 and seed3 are in one network (their addresses share a /16)"
 
 three; for n in 1 3; do start $n; done; clean
 (sleep 1.5; exec python3 "$tmp/node.py" seed2 127.2.0.1 "peer page" "$tmp/nodes/2.json") & pid[2]=$!
@@ -189,4 +199,11 @@ echo '[{"number": 1, "state": "open", "user": {"login": "someone"}, "body": "<!-
 stop 3; watch > /dev/null
 contains "someone else's look-alike issue isn't used" "$(calls)" "POST issues {"
 GITHUB_DOWN=1 refuses "GitHub not answering fails the run" watch
+
+list; start 3; clean; secret=$(entries seed1=127.1.0.1 seed2=127.2.0.1 seed3=127.3.0.1)
+PERMANENT_NODES=$secret quiet "three private nodes: nothing to say"
+contains "  ...but they were checked" "$(cat "$tmp/out")" "seed3: peer port open, node ok, height 100"
+stop 3; PERMANENT_NODES=$secret opens "a private node down" "seed3 is down: neither its peer port nor its status page answers"
+if shown=$(grep -m 3 -e '127\.' -e no-such-host -e localhost "$tmp/public"); then bad "a host or an address was made public: $shown"
+else ok "in all of this, no host and no address was made public ($(wc -l < "$tmp/public") lines)"; fi
 finish

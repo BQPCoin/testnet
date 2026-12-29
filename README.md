@@ -54,11 +54,33 @@ workflows touch them.
 3. Let TCP 19333 (peers) and 19335 (the status page) through the provider's
    firewall, if it has one.
 4. Save the node's [identity](#a-nodes-identity).
-5. Add the entry it prints to `permanent/nodes.json`. `host` can be a DNS
-   name with an A record. A name is better than an address: it can be
-   pointed at another server later.
-6. Once that is on `main`, run `git pull && sudo permanent/setup-node.sh`
-   on every node, so that they all have each other as seeds.
+5. On your own computer, in a clone of this repository, add the entry it
+   prints to `permanent/private-nodes.json`, a JSON list of such entries that
+   git ignores: `[{…}, {…}]`. `host` can be a DNS name with an A record. A
+   name is better than an address: it can be pointed at another server later.
+   Check the list, and give it to the hourly check as this repository's
+   Actions secret `PERMANENT_NODES`:
+
+   ```bash
+   python3 permanent/nodes.py check
+   gh secret set PERMANENT_NODES --repo BQPCoin/testnet < permanent/private-nodes.json
+   ```
+
+6. Copy the list to every node, and run the script there again, so that they
+   all have each other as seeds:
+
+   ```bash
+   scp permanent/private-nodes.json USER@SERVER:testnet/permanent/
+   ssh USER@SERVER "cd testnet && git pull && sudo permanent/setup-node.sh"
+   ```
+
+**The list stays private during the trial.** No seed address is published
+before a release has passed the hosted rehearsal
+([ROADMAP.md](https://github.com/BQPCoin/BQPCoin/blob/main/docs/ROADMAP.md)),
+and this repository is public. So put no entry in `permanent/nodes.json`, an
+issue or a pull request until then. After that, move the entries to
+`nodes.json` and delete the private list everywhere, the secret included: a
+node in both is an error.
 
 ### Connecting a miner
 
@@ -112,8 +134,9 @@ it, use root's login.)
 
 **To put it on a new server** that replaces the node's old one, stop the old
 one first, if it still runs: two nodes can't share an identity. On the new
-one, clone this repository, but don't run the script there: without
-`--identity` it would make a new one. Then, again on your own computer:
+one, clone this repository and copy the private list there, as for any other
+node, but don't run the script: without `--identity` it would make a new one.
+Then, again on your own computer:
 
 ```bash
 ssh USER@SERVER sudo systemctl disable --now bqpcoin
@@ -154,16 +177,20 @@ release's own checksums) in `permanent/setup-node.sh`. Then run
 
 ### What is public
 
-A node's address is public, as every node's is that others connect to. Its
-status page, `http://HOST:19335/`, shows anyone its version, node ID, height
-and latest blocks, how many peers it has (not who they are) or since when it
-has none, and how full its disk is, in steps of 10%. The hourly check needs
-that page. It shows a file that is written every minute, and has no access
-to the node or its data.
+A node's address can't be secret, even while it isn't published: whoever
+connects to the node sees it, and a scan of the internet can find it. The
+hourly check's log and issues are public too. They name the nodes and never
+show an address.
+
+A node's status page, `http://HOST:19335/`, shows anyone its version, node
+ID, height and latest blocks, how many peers it has (not who they are) or
+since when it has none, and how full its disk is, in steps of 10%. The hourly
+check needs that page. It shows a file that is written every minute, and has
+no access to the node or its data.
 
 ### When the hourly check opens an issue
 
-The `watch` workflow checks every node in `permanent/nodes.json`, from
+The `watch` workflow checks every listed node, private ones included, from
 GitHub. While something is wrong there is one open issue about it. It gets a
 comment when that changes, and is closed when nothing is wrong. To get it by
 e-mail, watch this repository (Watch → Custom → Issues). The two limits, on
@@ -179,8 +206,8 @@ without activity here, as it does the safeguard (below).
 | a node can't store blocks | The disk is full, or failing (`df -h /var/lib/bqpcoin`, `dmesg`). A node on a full disk is restarted by itself, within about ten minutes, once 256 MiB are free |
 | a node isn't running, or doesn't answer | On the server: `journalctl -u bqpcoin -n 50` |
 | a status is old | On the server: `journalctl -u bqpcoin-health -n 50` and `systemctl status bqpcoin-health.timer` |
-| a node ID isn't the one in `nodes.json` | The node lost its `identity.key` and made a new one. On the server, `sudo rm /var/lib/bqpcoin/identity.key`, then put the saved one there as on [a new server](#a-nodes-identity) |
-| a node has had no peers for N min | It reaches no other node, nor they it. Check that the others are up, that the server can connect out, and that `git pull && sudo permanent/setup-node.sh` was run on it since they were added to `nodes.json` |
+| a node ID isn't the listed one | The node lost its `identity.key` and made a new one. On the server, `sudo rm /var/lib/bqpcoin/identity.key`, then put the saved one there as on [a new server](#a-nodes-identity) |
+| a node has had no peers for N min | It reaches no other node, nor they it. Check that the others are up, that the server can connect out, and that `git pull && sudo permanent/setup-node.sh` was run on it since they were added to the list |
 | a node is behind | Nothing if it was just set up or restarted: it is catching up. Otherwise see its log, and whether its status page shows any peers |
 | a chain wasn't compared | The node's status shows too few blocks: run `git pull && sudo permanent/setup-node.sh` on its server |
 | the nodes are on different chains | They can't reach each other, or run releases with different rules: compare `peers` and `version` on their status pages |
@@ -192,7 +219,7 @@ without activity here, as it does the safeguard (below).
 | Path | What |
 |---|---|
 | `testnet.json` | The hosts and their zones, the machine types, image, Rust toolchain |
-| `permanent/nodes.json`, `permanent/nodes.py` | The permanent testnet's nodes, and the script that checks the list |
+| `permanent/nodes.json`, `permanent/nodes.py` | The permanent testnet's published nodes and the alert limits, and the script that reads and checks them and the private list |
 | `permanent/setup-node.sh` | Sets up or updates a permanent node on an Ubuntu 24.04 server, with the systemd units beside it |
 | `permanent/save-identity.sh` | Run on the operator's own computer: saves a node's private key from its server, never showing it or changing a file that is there |
 | `permanent/health`, `permanent/status-page` | On each permanent node: its check of itself, every minute, and the public page that shows the result |

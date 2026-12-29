@@ -1,5 +1,5 @@
 # A permanent testnet node (installed by permanent/setup-node.sh). It
-# doesn't mine. SEEDS is every node of permanent/nodes.json; a node passes
+# doesn't mine. SEEDS is every listed node (permanent/nodes.py); a node passes
 # over its own entry.
 [Unit]
 Description=BQPCoin testnet node
