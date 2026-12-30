@@ -533,6 +533,10 @@ Run everything else locally with `tests/run.sh`. The suite covers:
   killed node and one whose chain store failed (both restarted), one that
   was stopped (left alone), and its identity saved and put on a new server
   over SSH, by the commands given above;
+* who may connect to that node: a new server refused until it is told, a
+  stranger who tries during the whole first setup and is never let in, a
+  changed list that takes effect without a restart, an update that keeps
+  the choice, and no rule in ufw for everyone without `--public`;
 * the private trial: three real nodes, each on a network of its own, that find
   each other by a made-up private list while `nodes.json` has none; and its
   hourly check, run as its workflow does, which refuses that list in a public
@@ -545,6 +549,9 @@ Run everything else locally with `tests/run.sh`. The suite covers:
   blocks (which never counts as agreement), one issue that is commented on
   only when something changes, and nothing from a status page repeated
   unchecked;
+* the check before the trial, against the same: `ready` only for three nodes
+  connected to each other and to nobody else, a sentence for each thing that
+  is missing, and a list for published nodes refused before any is tried;
 * the teardown: a failed lookup tried again and then an error, and one VM's
   failure not sparing the others;
 * the VM, on a stand-in run as root: the boot script, the command
