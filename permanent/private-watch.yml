@@ -25,9 +25,6 @@ jobs:
       - name: Check the private nodes
         env:
           GH_TOKEN: ${{ github.token }}
-          # The nodes' firewalls admit only those who take part to TCP 19333,
-          # and so not GitHub. "yes" if they admit everyone: it is tested then.
-          WATCH_PEER_PORT: "no"
         run: |
           cp private-nodes.json testnet/permanent/
           python3 testnet/permanent/watch.py

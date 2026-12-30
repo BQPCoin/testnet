@@ -9,11 +9,12 @@ that changes, closed when nothing is wrong any more. README.md ("When the
 hourly check opens an issue") says what to do about each problem.
 
 The issue and the log name the nodes, and show no host, address or network.
-With a private list it checks nothing in a repository that isn't private.
+With a private list it checks nothing in a repository that isn't private. The
+nodes on that list admit nobody but the addresses in private-peers.txt, so
+their peer ports must not answer this check.
 
-Needs GITHUB_REPOSITORY, and GH_TOKEN with issues: write. WATCH_PEER_PORT=no
-leaves the peer ports out, for nodes whose firewalls don't admit GitHub to them.
-WATCH_PAUSE overrides the seconds between two tries (tests).
+Needs GITHUB_REPOSITORY, and GH_TOKEN with issues: write. WATCH_PAUSE overrides
+the seconds between two tries (tests).
 """
 import concurrent.futures
 import http.client
@@ -29,7 +30,6 @@ import nodes
 
 TRIES = 3
 PAUSE = float(os.environ.get('WATCH_PAUSE', 20))
-TEST_PORT = os.environ.get('WATCH_PEER_PORT') != 'no'
 STATUS_PORT = 19335
 STALE = 600    # seconds: the status is written every minute
 ALONE = 1800   # seconds without a peer: a node that starts finds one sooner
@@ -61,6 +61,7 @@ def checked(s):
     if s['node'] == 'ok' or 'height' in s:
         number(s.get('height'))
         number(s.get('tip_time'))
+        number(s.get('peers'))
         need(nodes.node_id_ok(s.get('node_id')))
         block(s.get('tip'))
         recent, top = s.get('recent'), s['height']
@@ -80,11 +81,21 @@ def fetch(ip, node_id):
         page.close()
 
 
-def look(node):
-    """What NODE shows: its IPv4 address, whether its peer port answers (None:
-    not tested), and its status. The first and last are None if TRIES tries
-    didn't get them."""
-    ip, port, status = None, False if TEST_PORT else None, None
+def answers(ip, port):
+    """Whether a connection is accepted there. No more than that: a full one
+    would tell the network this machine's address every hour."""
+    try:
+        socket.create_connection((ip, port), timeout=10).close()
+        return True
+    except OSError:
+        return False
+
+
+def look(node, private):
+    """What NODE shows: its IPv4 address, whether its peer port answers, and
+    its status. The first and last are None if TRIES tries didn't get them.
+    The port of a PRIVATE node shouldn't answer: it is tried once."""
+    ip = port = status = None
     for attempt in range(TRIES):
         if attempt:
             time.sleep(PAUSE)
@@ -92,22 +103,21 @@ def look(node):
             ip = ip or socket.getaddrinfo(node['host'], None, socket.AF_INET, socket.SOCK_STREAM)[0][4][0]
         except OSError:
             continue
-        if port is False:
-            try:
-                # Only whether it accepts: a full connection would tell the
-                # network this machine's address every hour.
-                socket.create_connection((ip, node['port']), timeout=10).close()
-                port = True
-            except OSError:
-                pass
+        if port is None or not (port or private):
+            port = answers(ip, node['port'])
         if status is None:
             try:
                 status = fetch(ip, node['node_id'])
             except (OSError, ValueError, RecursionError, http.client.HTTPException):
                 pass
-        if port is not False and status:
+        if status and (port or private):
             break
     return ip, port, status
+
+
+def look_at_all(config):
+    with concurrent.futures.ThreadPoolExecutor(max_workers=16) as pool:
+        return list(pool.map(lambda node: look(node, node in config['private']), config['nodes']))
 
 
 def duration(seconds):
@@ -119,7 +129,7 @@ def listed(names):
     return ' and '.join([', '.join(names[:-1]), names[-1]] if len(names) > 1 else names)
 
 
-def problems(config, seen, now):
+def problems(config, seen, now, stale=STALE):
     """What is wrong, as (key, sentence). A problem keeps its key for as long
     as there is nothing new to say about it."""
     found, chain, networks = [], {}, {}
@@ -133,15 +143,19 @@ def problems(config, seen, now):
             wrong('dns', f"{name}'s DNS name has no IPv4 address")
             continue
         networks.setdefault(ip.rsplit('.', 2)[0], []).append(name)
-        if port is False and s is None:
+        if node in config['private']:
+            if port:
+                wrong('open', f"{name}'s peer port, TCP {node['port']}, lets strangers in: it answered this check, "
+                              "which isn't on its list")
+        elif not port and s is None:
             wrong('down', f'{name} is down: neither its peer port nor its status page answers')
             continue
-        if port is False:
+        elif not port:
             wrong('port', f"{name}'s peer port, TCP {node['port']}, doesn't answer")
         if s is None:
             wrong('page', f"{name}'s status page, TCP {STATUS_PORT}, gives no valid status: its disk and chain are unchecked")
             continue
-        if now - s['time'] > STALE:
+        if now - s['time'] > stale:
             wrong('stale', f"{name}'s status is {duration(now - s['time'])} old: its disk and chain are unchecked")
             continue
         if s['disk_used_percent'] >= limit:
@@ -231,17 +245,23 @@ def report(found, now):
         gh('POST', 'issues', title=title[:250], body=body)
 
 
+def show(config, seen):
+    """Prints what was seen, one line for each node."""
+    for node, (_, port, s) in zip(config['nodes'], seen):
+        opened, closed = ('OPEN TO STRANGERS', 'closed to strangers') if node in config['private'] else ('open', 'CLOSED')
+        print(f"{node['name']}: peer port {'not tested' if port is None else opened if port else closed}, "
+              + (f"node {s['node']}, height {s.get('height', '?')}, {s.get('peers', '?')} peer(s), "
+                 f"disk at least {s['disk_used_percent']}% full" if s else 'no valid status'))
+
+
 def main():
     config = nodes.load()
-    if nodes.private() and not gh('GET')['private']:
+    if config['private'] and not gh('GET')['private']:
         sys.exit('This repository is public, and so are its files, its log and its issues. It must not have a private list '
                  'of nodes, and none of them was checked. See https://github.com/BQPCoin/testnet#the-private-trial')
-    with concurrent.futures.ThreadPoolExecutor(max_workers=16) as pool:
-        seen = list(pool.map(look, config['nodes']))
+    seen = look_at_all(config)
     now = time.time()
-    for node, (_, port, s) in zip(config['nodes'], seen):
-        print(f"{node['name']}: peer port {'open' if port else 'CLOSED' if TEST_PORT else 'not tested'}, "
-              + (f"node {s['node']}, height {s.get('height', '?')}, disk at least {s['disk_used_percent']}% full" if s else 'no valid status'))
+    show(config, seen)
     found = problems(config, seen, now)
     print('\n'.join(f'PROBLEM: {text}' for _, text in found)
           or ('nothing is wrong' if config['nodes'] else 'no nodes are listed yet'))

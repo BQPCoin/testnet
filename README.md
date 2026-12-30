@@ -35,8 +35,8 @@ workflows touch them.
 
 ### Adding a node
 
-**These steps publish the node.** Until the nodes are published, follow [the
-private trial](#the-private-trial) instead, which stops after step 4 here.
+**These steps publish the node and let anyone connect to it.** Until the nodes
+are published, follow [the private trial](#the-private-trial) instead.
 
 1. Take a server with Ubuntu 24.04 (x86-64 or ARM64), at least 1 GiB of
    memory and 25 GB of disk, and a public IPv4 address that stays the same.
@@ -48,12 +48,14 @@ private trial](#the-private-trial) instead, which stops after step 4 here.
 
    ```bash
    git clone https://github.com/BQPCoin/testnet && cd testnet
-   sudo permanent/setup-node.sh
+   sudo permanent/setup-node.sh --public
    ```
 
    It installs the release it names, after checking its SHAKE256 digest,
    and starts it at boot and whenever it ends. The script's header lists
-   everything it sets up.
+   everything it sets up. `--public` lets anyone connect to the node. The
+   script refuses a new server unless it's told who may connect, and keeps
+   that in later runs.
 3. Let TCP 19333 (peers) and 19335 (the status page) through the provider's
    firewall, if it has one.
 4. Save the node's [identity](#a-nodes-identity).
@@ -78,13 +80,36 @@ screenshot, here or elsewhere. The one list of them is in a private repository
 of the operator's, which also runs the hourly check, so that its log and its
 issues are private too.
 
-1. **Set up each server** by steps 1 to 4 of [Adding a node](#adding-a-node),
-   and stop there. Its firewall admits TCP 19333 only from the other nodes and
-   from the addresses of those who take part. It admits TCP 19335 from anywhere:
-   the check comes from GitHub, whose addresses change, and the page there
-   answers only whoever knows the node's ID.
-2. **Make the private repository**, under any name, on your own computer, beside
-   your clone of this one (`gh` is GitHub's command-line tool):
+**Only the addresses in one file can connect to the nodes**, from their first
+start on: `permanent/private-peers.txt`. On each server, systemd drops every
+other packet to and from the node, whatever a firewall lets through. The file
+gets the addresses of those who take part, so it goes into no repository, not
+even the private one. It stays on your own computer and on the servers, where
+git ignores it.
+
+Run everything here on your own computer, in the directory that has your clone
+of this repository, `testnet`. USER@SERVER stands for each server in turn, with a
+login that is root's or whose `sudo` wants no password.
+
+1. **Say who may connect**: for now, only the three servers. Get them as in
+   step 1 of [Adding a node](#adding-a-node), and put their addresses in
+   `testnet/permanent/private-peers.txt`, one IPv4 address on a line. (What
+   follows a `#` is a comment.)
+2. **Set up each server**, and save its node's [identity](#a-nodes-identity)
+   under a NAME of its own:
+
+   ```bash
+   ssh USER@SERVER git clone https://github.com/BQPCoin/testnet
+   scp testnet/permanent/private-peers.txt USER@SERVER:testnet/permanent/
+   ssh USER@SERVER "cd testnet && sudo permanent/setup-node.sh"
+   testnet/permanent/save-identity.sh USER@SERVER ~/NAME.identity.key
+   ```
+
+   Let TCP 19333 and 19335 through the provider's firewall, if it has one. The
+   second is the status page, open to all because the hourly check comes from
+   GitHub, whose addresses change. It answers only whoever knows the node's ID.
+3. **Make the private repository**, under any name (`gh` is GitHub's
+   command-line tool):
 
    ```bash
    gh repo create bqpcoin-trial --private --clone
@@ -92,10 +117,9 @@ issues are private too.
    cp testnet/permanent/private-watch.yml bqpcoin-trial/.github/workflows/watch.yml
    ```
 
-3. **List the nodes** in `bqpcoin-trial/private-nodes.json`: a JSON list,
-   `[{…}, {…}, {…}]`, of the entries that the script printed. For `host`, use
-   the address, or a DNS name that nobody would guess: `seed1` in the project's
-   own domain is the first that someone would try. Check the list, and push it:
+4. **List the nodes** in `bqpcoin-trial/private-nodes.json`: a JSON list,
+   `[{…}, {…}, {…}]`, of the entries that the script printed. `host` is the
+   server's address, as in `private-peers.txt`. Check the list, and push it:
 
    ```bash
    python3 testnet/permanent/nodes.py check bqpcoin-trial/private-nodes.json
@@ -104,23 +128,41 @@ issues are private too.
    git -C bqpcoin-trial push -u origin HEAD
    ```
 
-4. **Give every node the list**, so that they all have each other as seeds. git
-   ignores the file there:
+5. **Give every node that list**, so that they all have each other as seeds:
 
    ```bash
    scp bqpcoin-trial/private-nodes.json USER@SERVER:testnet/permanent/
    ssh USER@SERVER "cd testnet && git pull && sudo permanent/setup-node.sh"
    ```
 
-5. **Run the check once**, in the private repository: Actions → watch → Run
-   workflow. Its log must show every node with `node ok` and the same height.
-   From then on it runs every hour, and [opens an issue
+6. **Check that all three are connected**, before anyone else is let in:
+
+   ```bash
+   python3 testnet/permanent/preflight.py bqpcoin-trial/private-nodes.json
+   ```
+
+   It says `ready` once there are three nodes of the same release, on the same
+   block, each with the other two as its only peers, and closed to your
+   computer. Until then it says what is missing. The hourly check can't tell: it
+   doesn't know how many nodes there should be, and gives one without peers half
+   an hour to find some.
+7. **Run the hourly check once**, in the private repository: Actions → watch →
+   Run workflow. Its log must show every node with `node ok`. From then on it
+   runs every hour, and [opens an issue
    there](#when-the-hourly-check-opens-an-issue) when something is wrong. That
    is about 750 minutes a month of the account's allowance for private
    repositories, since GitHub [counts each run as a whole
    minute](https://docs.github.com/en/billing/concepts/product-billing/github-actions).
-6. **Let in those who take part**: add their addresses to the firewall's rule
-   for TCP 19333. Give them, in private, what this prints, the nodes as `--seed`
+8. **Let in those who take part**: add their addresses to your
+   `private-peers.txt`, and give every server the new one. The nodes run on, and
+   keep their peers:
+
+   ```bash
+   scp testnet/permanent/private-peers.txt USER@SERVER:testnet/permanent/
+   ssh USER@SERVER "cd testnet && sudo permanent/setup-node.sh"
+   ```
+
+   Then give those people, in private, what this prints, the nodes as `--seed`
    options:
 
    ```bash
@@ -132,26 +174,25 @@ issues are private too.
    that strangers can connect to tells them the addresses it knows, and so these
    nodes'. A node's log shows its peers' addresses too, so those have to come out
    of it before it goes into a public bug report.
-7. **[Connect a miner](#connecting-a-miner).** There are no blocks before that.
+9. **[Connect a miner](#connecting-a-miner).** There are no blocks before that.
 
-A participant whose address changes is shut out until the firewall's rule has
-the new one. If that happens too often, admit TCP 19333 from anywhere, and set
-`WATCH_PEER_PORT` to `"yes"` in the private repository's `watch.yml`, so that
-the check tests that port as well. The nodes are still not listed anywhere, but
-then whoever finds one by a scan of the internet can connect to it, and learns
-the others' addresses from it.
+**When someone's address changes**, they are shut out until you have replaced it
+in `private-peers.txt` and done the first half of step 8 again. If that happens
+too often, they need a fixed address of their own, which some VPNs offer. Don't
+open the port to everyone instead: whoever finds it by a scan of the internet
+could then connect, and learn the other nodes' addresses.
 
 **To end the trial**, once a release has passed the hosted rehearsal: stop the
-private repository's check (Actions → watch → Disable workflow). On every server
-delete `testnet/permanent/private-nodes.json`, and admit TCP 19333 from
-anywhere. Then publish the nodes by steps 5 and 6 of [Adding a
-node](#adding-a-node).
+private repository's check (Actions → watch → Disable workflow). On every server,
+delete `private-peers.txt` and `private-nodes.json` in `testnet/permanent/`. Then
+publish the nodes by steps 5 and 6 of [Adding a node](#adding-a-node), running
+the script with `--public` in step 6. Only that lets everyone in.
 
 ### Connecting a miner
 
-Without one there are no blocks. Set it up once the hourly check finds
-nothing wrong with the nodes, on another machine that stays on (many
-providers of servers forbid mining). [OPERATING.md](https://github.com/BQPCoin/BQPCoin/blob/main/docs/OPERATING.md)
+Without one there are no blocks. Set it up once the nodes are connected to each
+other and let it in ([the private trial](#the-private-trial), steps 6 and 8), on
+another machine that stays on (many providers of servers forbid mining). [OPERATING.md](https://github.com/BQPCoin/BQPCoin/blob/main/docs/OPERATING.md)
 says how to verify the release and what a node needs. Start one of the same
 release as the nodes, with a `--seed` for each of them (`permanent/nodes.py
 seeds` prints those):
@@ -203,9 +244,11 @@ it, use root's login.)
 
 **To put it on a new server** that replaces the node's old one, stop the old
 one first, if it still runs: two nodes can't share an identity. On the new
-one, clone this repository (during [the private trial](#the-private-trial), copy
-the list there too), but don't run the script: without `--identity` it would
-make a new one. Then, again on your own computer:
+one, clone this repository, but don't run the script: without `--identity` it
+would make a new one. The script has to know who may connect: during [the
+private trial](#the-private-trial), put the new address in place of the old one
+in both private files, and copy them to the new server. For a published node,
+add `--public` to the second command here. Then, again on your own computer:
 
 ```bash
 ssh USER@SERVER sudo systemctl disable --now bqpcoin
@@ -214,13 +257,14 @@ ssh USER@NEW_SERVER "cd testnet && sudo permanent/setup-node.sh --identity -" < 
 
 The second command sets the server up, and prints the same node ID as
 before. Point the node's DNS name at the new server. Seeds are looked up
-again as needed, so nobody has to change anything. (If the list has the address
-itself, everyone needs a new list instead.) Keep the old server, with
-its node stopped, for the record's TTL and 3 more days before you delete it.
-Nodes may still connect to its address until then, and whoever has that next
-would see theirs. The TTL alone isn't enough: a DNS cache that can't reach the
-name's own servers may give out an expired answer for days. (An ordinary node
-may try the address for longer still, but it connects to strangers anyway.)
+again as needed, so nobody has to change anything. (The trial's lists have the
+address itself, so there the other servers, and those who take part, need the
+new ones.) Keep the old server, with its node stopped, for the record's TTL and
+3 more days before you delete it. Nodes may still connect to its address until
+then, and whoever has that next would see theirs. The TTL alone isn't enough: a
+DNS cache that can't reach the name's own servers may give out an expired answer
+for days. (An ordinary node may try the address for longer still, but it
+connects to strangers anyway.)
 
 ### Joining
 
@@ -245,7 +289,8 @@ it ([BQPCoin/BQPCoin#53](https://github.com/BQPCoin/BQPCoin/pull/53)).
 For a new release, put its version and the digests of its two binaries
 (`openssl dgst -shake256 -xoflen 32 FILE`, once the files match the
 release's own checksums) in `permanent/setup-node.sh`. Then run
-`git pull && sudo permanent/setup-node.sh` on one node after the other.
+`git pull && sudo permanent/setup-node.sh` on one node after the other. Who may
+connect to a node stays as it is.
 
 ### What is public
 
@@ -254,8 +299,9 @@ IDs, and what the hourly check says of them in its log and its issues. Nothing
 about those of [the private trial](#the-private-trial): the check refuses to run
 on a private list in a repository that isn't private.
 
-A node's address still can't be secret. Whoever connects to the node sees it,
-and a scan of the internet can find an open port.
+A published node's address can't be secret in any case: whoever connects to the
+node sees it, and a scan of the internet can find its open port. In the trial,
+that port answers only the listed addresses.
 
 A node's status page, `http://HOST:19335/NODE_ID`, shows whoever knows its ID
 the version, height and latest blocks, how many peers it has (not who they are)
@@ -278,13 +324,14 @@ are in `nodes.json`. GitHub may run the check hours late, and suspends it after
 | It says | What to do |
 |---|---|
 | a node is down, or its peer port doesn't answer | Check that the server runs and that its provider's firewall lets TCP 19333 and 19335 in. On it: `systemctl status bqpcoin bqpcoin-status` and `journalctl -u bqpcoin -n 50` |
+| a peer port lets strangers in | Only in [the private trial](#the-private-trial): that node isn't keeping to its list. Copy `private-peers.txt` to its server again, and run `sudo permanent/setup-node.sh` there |
 | a status page gives no valid status | See what `curl http://HOST:19335/NODE_ID` says. No answer: the same as above, or the node's ID isn't the listed one. A status: it isn't one the check knows, or its latest blocks don't lead up to its tip. `git pull && sudo permanent/setup-node.sh` on the server brings it up to date, and prints the node's ID |
 | a disk is at least N% full | Give the server a bigger disk before this one fills. There's another comment at every further 10%. Full blocks take 2.25 GiB a day, so a sudden rise means someone is filling them |
 | a node can't store blocks | The disk is full, or failing (`df -h /var/lib/bqpcoin`, `dmesg`). A node on a full disk is restarted by itself, within about ten minutes, once 256 MiB are free |
 | a node isn't running, or doesn't answer | On the server: `journalctl -u bqpcoin -n 50` |
 | a status is old | On the server: `journalctl -u bqpcoin-health -n 50` and `systemctl status bqpcoin-health.timer` |
 | a node ID isn't the listed one | The node lost its `identity.key` and made a new one. On the server, `sudo rm /var/lib/bqpcoin/identity.key`, then put the saved one there as on [a new server](#a-nodes-identity) |
-| a node has had no peers for N min | It reaches no other node, nor they it. Check that the others are up, that the server can connect out, and that `git pull && sudo permanent/setup-node.sh` was run on it since they were added to the list |
+| a node has had no peers for N min | It reaches no other node, nor they it. Check that the others are up, that the server can connect out, and that `git pull && sudo permanent/setup-node.sh` was run on it since they were added to the list. In the private trial, also that all servers have the same `private-peers.txt` |
 | a node is behind | Nothing if it was just set up or restarted: it is catching up. Otherwise see its log, and whether its status page shows any peers |
 | a chain wasn't compared | The node's status shows too few blocks: run `git pull && sudo permanent/setup-node.sh` on its server |
 | the nodes are on different chains | They can't reach each other, or run releases with different rules: compare `peers` and `version` on their status pages |
@@ -296,12 +343,13 @@ are in `nodes.json`. GitHub may run the check hours late, and suspends it after
 | Path | What |
 |---|---|
 | `testnet.json` | The hosts and their zones, the machine types, image, Rust toolchain |
-| `permanent/nodes.json`, `permanent/nodes.py` | The permanent testnet's published nodes and the alert limits, and the script that reads and checks them, or a private list |
-| `permanent/setup-node.sh` | Sets up or updates a permanent node on an Ubuntu 24.04 server, with the systemd units beside it |
+| `permanent/nodes.json`, `permanent/nodes.py` | The permanent testnet's published nodes and the alert limits, and the script that reads and checks them, or the private trial's two lists |
+| `permanent/setup-node.sh` | Sets up or updates a permanent node on an Ubuntu 24.04 server, with the systemd units beside it, and enforces who may connect to it |
 | `permanent/save-identity.sh` | Run on the operator's own computer: saves a node's private key from its server, never showing it or changing a file that is there |
 | `permanent/health`, `permanent/status-page` | On each permanent node: its check of itself, every minute, and the page that shows the result to whoever knows the node's ID |
 | `permanent/watch.py` | The hourly check of the permanent nodes, from outside |
 | `permanent/private-watch.yml` | The workflow that runs that check in the private trial's own repository |
+| `permanent/preflight.py` | Run on the operator's own computer before the private trial: whether its three nodes are connected to each other, and to nobody else |
 | `setup/bootstrap.sh` | The one-time project setup (run by the project's owner) |
 | `setup/node-startup.sh` | Each VM's boot script: the node user, the build installed after its SHA-256 is checked, the guard and wallet helper, the rehearsal ID |
 | `setup/run-step` | On each VM, every operator command goes through it: it refuses commands that print secrets and redacts secrets from output before it leaves the VM |

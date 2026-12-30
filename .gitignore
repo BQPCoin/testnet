@@ -1,2 +1,4 @@
-# Nodes whose addresses aren't published yet (README.md, "The private trial").
+# Nodes whose addresses aren't published yet, and the addresses that may connect
+# to them (README.md, "The private trial").
 /permanent/private-nodes.json
+/permanent/private-peers.txt

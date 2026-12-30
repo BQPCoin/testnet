@@ -1,15 +1,19 @@
 #!/usr/bin/env python3
 """The permanent testnet's nodes, read and checked: those of nodes.json, and
 those of private-nodes.json beside it, if there is one. That one has the nodes
-whose addresses aren't published yet, as a JSON list of the same entries. git
-ignores it here (README.md, "The private trial").
+whose addresses aren't published yet, as a JSON list of the same entries.
+Beside it, private-peers.txt has the addresses that may connect to them: one
+IPv4 address on a line, and what follows a # is a comment. git ignores both
+files here (README.md, "The private trial").
 
     nodes.py check [FILE]   say what they are, or what is wrong (exit 1)
     nodes.py seeds [FILE]   the nodes as bqpcoin's --seed options, one line
+    nodes.py peers          the addresses in private-peers.txt, one on a line
 
 With FILE, which can be of either kind, only the nodes in it.
 """
 import hashlib
+import ipaddress
 import json
 import re
 import sys
@@ -17,6 +21,7 @@ from pathlib import Path
 
 FILE = Path(__file__).with_name('nodes.json')
 PRIVATE = FILE.with_name('private-nodes.json')
+PEERS = FILE.with_name('private-peers.txt')
 CHECKSUM_TAG = b'BQPCOIN/address-checksum/v1'
 
 
@@ -45,15 +50,32 @@ def private():
         raise ValueError(f'{PRIVATE.name}: {e}') from None
 
 
+def peers():
+    """The addresses in private-peers.txt. A mistake is named by its line, not
+    quoted: some are the homes of people who take part."""
+    found = []
+    for i, line in enumerate(PEERS.read_text().splitlines(), 1):
+        address = line.split('#')[0].strip()
+        try:
+            found += [str(ipaddress.IPv4Address(address))] if address else []
+        except ValueError:
+            raise ValueError(f'{PEERS.name}: line {i} is not one IPv4 address') from None
+    if not found:
+        raise ValueError(f'{PEERS.name}: it has no address')
+    return found
+
+
 def load(path=None):
     """nodes.json with the private nodes added, or with PATH's nodes alone.
-    ValueError says what is wrong with them."""
+    Those of a private list are in 'private' too. ValueError says what is
+    wrong with them."""
     d = json.loads(FILE.read_text())
     if path is None:
-        d['nodes'] += private()
+        d['private'] = private()
     else:
         given = json.loads(Path(path).read_text())
-        d = given if isinstance(given, dict) else {**d, 'nodes': entries(given)}
+        d = {**given, 'private': []} if isinstance(given, dict) else {**d, 'nodes': [], 'private': entries(given)}
+    d['nodes'] += d['private']
     alerts = d['alerts']
     if not (type(alerts['hours_without_block']) in (int, float) and alerts['hours_without_block'] > 0):
         raise ValueError('alerts.hours_without_block: not a positive number')
@@ -77,18 +99,26 @@ def load(path=None):
             if what in seen:
                 raise ValueError(f'{n["name"]}: another node has the same {what[0]}')
             seen.add(what)
+    if d['private'] and PEERS.exists():
+        allowed = peers()
+        for n in d['private']:
+            if n['host'] not in allowed:
+                raise ValueError(f'{n["name"]}: its host is not an address in {PEERS.name}, so the other nodes would not reach it')
     return d
 
 
 def main():
-    if len(sys.argv) not in (2, 3) or sys.argv[1] not in ('check', 'seeds'):
+    command, *files = sys.argv[1:] or ['']
+    if command not in ('check', 'seeds', 'peers') or len(files) > (command != 'peers'):
         sys.exit(__doc__)
-    path = sys.argv[2] if len(sys.argv) == 3 else None
+    path = files[0] if files else None
     try:
-        nodes = load(path)['nodes']
+        nodes = peers() if command == 'peers' else load(path)['nodes']
     except (OSError, ValueError, KeyError, TypeError) as e:
         sys.exit(f'{path or "the permanent nodes"}: {"missing " if isinstance(e, KeyError) else ""}{e}')
-    if sys.argv[1] == 'check':
+    if command == 'peers':
+        print('\n'.join(nodes))
+    elif command == 'check':
         print(f'{len(nodes)} permanent nodes' + ''.join(f'\n  {n["name"]}  {n["host"]}:{n["port"]}' for n in nodes))
     else:
         print(' '.join(f'--seed {n["node_id"]}@{n["host"]}:{n["port"]}' for n in nodes))

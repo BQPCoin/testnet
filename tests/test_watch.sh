@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# permanent/watch.py against stand-in nodes, each on a loopback address in a
-# /16 of its own, and a stub gh that keeps the issues in a file.
+# permanent/watch.py and permanent/preflight.py against stand-in nodes, each on
+# a loopback address in a /16 of its own, and a stub gh that keeps the issues in
+# a file.
 # shellcheck source=tests/lib.sh
 . "$(dirname "$0")/lib.sh"
-echo "watch.py"
+echo "watch.py, preflight.py"
 mkdir -p "$tmp/bin" "$tmp/permanent" "$tmp/nodes"
 cp "$root/permanent/"*.py "$tmp/permanent/"
 
@@ -45,7 +46,8 @@ start() {
 cat > "$tmp/status.py" <<'PY'
 import hashlib, json, sys, time
 n, out, change = int(sys.argv[1]), sys.argv[2], eval(sys.argv[3])
-s = {'time': 0, 'node': 'ok', 'disk_used_percent': 40, 'node_id': '', 'height': 100, 'tip_time': -300, 'chain': ('a', 0)}
+s = {'time': 0, 'node': 'ok', 'disk_used_percent': 40, 'node_id': '', 'version': '0.1.0-rc.2', 'height': 100, 'peers': 2,
+     'tip_time': -300, 'chain': ('a', 0)}
 s.update(change)
 tag = b'BQPCOIN/address-checksum/v1'
 raw = bytes([s.pop('id', n)]) * 64
@@ -154,6 +156,7 @@ opens "a node that doesn't answer" "seed1's node isn't running, or doesn't answe
 status 1 "{'id': 9}"; opens "another identity" "seed1's node ID isn't the listed one"
 echo '{"node": "starting"}' > "$tmp/nodes/1.json"; opens "a status that isn't there yet" "seed1's status page, TCP 19335, gives no valid status"
 status 1 "{'node': 'ok @everyone'}"; opens "a state there is no such thing as" "seed1's status page, TCP 19335, gives no valid status"
+status 1 "{'peers': None}"; opens "a status that doesn't say how many peers" "seed1's status page, TCP 19335, gives no valid status"
 for junk in '<b>@everyone</b>' '[[[[' "{\"time\": 1, \"node\": \"ok\", \"disk_used_percent\": \"@everyone\"}"; do
     echo "$junk" > "$tmp/nodes/1.json"
     opens "what isn't a status: $junk" "seed1's status page, TCP 19335, gives no valid status"
@@ -212,17 +215,56 @@ list; start 3; clean
 mkdir -p "$tmp/trial/testnet"; mv "$tmp/permanent" "$tmp/trial/testnet/"
 entries seed1=127.1.0.1 seed2=127.2.0.1 seed3=127.3.0.1 > "$tmp/trial/private-nodes.json"
 sed -n '/^        run: |$/,$p' "$root/permanent/private-watch.yml" | sed 1d > "$tmp/trial/run"
-setting=$(sed -n 's/^ *\(WATCH_PEER_PORT\): "\(.*\)"$/\1=\2/p' "$root/permanent/private-watch.yml")
-[ "$(wc -l < "$tmp/trial/run") $setting" = "2 WATCH_PEER_PORT=no" ] || bad "private-watch.yml isn't what this test expects: $setting, $(cat "$tmp/trial/run")"
-check=(env -C "$tmp/trial" GITHUB_IS=private "$setting" bash -e run)
-quiet "three private nodes: nothing to say"
-contains "  ...but they were checked" "$(cat "$tmp/out")" "seed3: peer port not tested, node ok, height 100"
-start 3 page; quiet "a peer port that GitHub isn't let in to: nothing to say"
+[ "$(wc -l < "$tmp/trial/run")" = 2 ] || bad "private-watch.yml isn't what this test expects: $(cat "$tmp/trial/run")"
+check=(env -C "$tmp/trial" GITHUB_IS=private bash -e run)
+for n in 1 2 3; do start $n page; done
+quiet "three private nodes, which don't let GitHub in: nothing to say"
+contains "  ...but they were checked" "$(cat "$tmp/out")" "seed3: peer port closed to strangers, node ok, height 100, 2 peer(s)"
+start 3; opens "one that lets everyone in" "seed3's peer port, TCP 19333, lets strangers in: it answered this check, which isn't on its list"
 stop 3; opens "a private node down" "seed3's status page, TCP 19335, gives no valid status"
-check=(env -C "$tmp/trial" GITHUB_IS=private WATCH_PEER_PORT=yes bash -e run)
-opens "  ...and if everyone is let in" "seed3 is down: neither its peer port nor its status page answers"
-start 3 page; opens "  ...a closed peer port too" "seed3's peer port, TCP 19333, doesn't answer"
-start 3; clean; check=(env -C "$tmp/trial" bash -e run)
+
+# The check before the trial: its own list, and the addresses that may connect.
+allowed=$tmp/trial/testnet/permanent/private-peers.txt
+preflight() { WATCH_PAUSE=0 python3 -B "$tmp/trial/testnet/permanent/preflight.py" "$tmp/trial/private-nodes.json" 2>&1 | tee -a "$tmp/shown"; }
+# ready DESCRIPTION / not_ready DESCRIPTION TEXT...: every TEXT is a reason, and there is no other.
+ready() { check "$1" preflight; contains "  ...it says so" "$(cat "$tmp/out")" "ready: 3 nodes, each with the other two as its only peers"; }
+not_ready() {
+    local text; refuses "$1" preflight; shift
+    for text in "$@"; do contains "  ...for that" "$(cat "$tmp/out")" "* $text"; done
+    [ "$(grep -c '^\* ' "$tmp/out")" = $# ] && [ "$(sed -n 's/^NOT READY:$/yes/p' "$tmp/out")" = yes ] || bad "  ...for something else: $(cat "$tmp/out")"
+}
+# genesis P1 P2 P3: three nodes without a block yet, with so many peers. One without any has just started.
+genesis() {
+    local n p; now=$(date +%s)
+    for n in 1 2 3; do p=${!n}; status $n "{'height': 0, 'tip_time': -10**7, 'peers': $p$([ "$p" != 0 ] || echo ", 'no_peers_since': $((now - 60))")}"; done
+}
+printf '127.1.0.1\n127.2.0.1 # seed2\n127.3.0.1\n' > "$allowed"
+start 3 page; genesis 2 2 2; ready "before the first block, each with the other two as peers"
+genesis 0 0 0; clean; quiet "all three alone since a minute ago: the hourly check has nothing to say"
+not_ready "  ...but the trial isn't ready" "seed1 has 0 peer(s): it isn't connected to both other nodes" "seed2 has 0 peer(s)" "seed3 has 0 peer(s)"
+genesis 1 2 1; not_ready "one pair not connected" "seed1 has 1 peer(s)" "seed3 has 1 peer(s)"
+genesis 3 2 2; not_ready "somebody else connected" "seed1 has 3 peers: it isn't connected to the other nodes only"
+genesis 1 1 2; entries seed1=127.1.0.1 seed2=127.2.0.1 > "$tmp/trial/private-nodes.json"; printf '127.1.0.1\n127.2.0.1\n' > "$allowed"
+not_ready "the third node not listed" "the list of nodes has 2, not 3" "seed1 has 1 peer(s)" "seed2 has 1 peer(s)"
+entries seed1=127.1.0.1 seed2=127.2.0.1 seed3=127.3.0.1 > "$tmp/trial/private-nodes.json"
+refuses "a node that the others may not reach" preflight; contains "  ...is named" "$(cat "$tmp/out")" "NOT READY: seed3: its host is not an address in private-peers.txt"
+genesis 2 2 2; printf '127.1.0.1\n127.2.0.1\n127.3.0.1\n127.9.0.1 # a miner\n' > "$allowed"
+not_ready "somebody else let in already" "private-peers.txt has an address that isn't one of the nodes'"
+printf '127.1.0.1\n127.2.0.1\n127.3.0.1\n' > "$allowed"
+start 2; not_ready "a node that lets this computer in" "seed2's peer port, TCP 19333, lets strangers in"
+start 2 page
+status 2 "{'height': 0, 'time': -240}"; not_ready "a status four minutes old" "seed2's status is 4 min old"
+status 2 "{'height': 0, 'time': 240}"; not_ready "a clock four minutes fast" "seed2's clock is 3 min ahead of this computer's"
+status 2 "{'height': 0, 'version': '0.1.0-rc.3'}"; not_ready "another release" "the nodes don't run the same release"
+status 2 "{'height': 0, 'version': '0.1.0-rc.1'}"; not_ready "the first release" "seed2 runs 0.1.0-rc.1, which is too old for the trial" "the nodes don't run the same release"
+status 2 "{'id': 9, 'height': 0}"; not_ready "another identity" "seed2's node ID isn't the listed one"
+status 2 "{'height': 1}"; not_ready "one node a block ahead" "the nodes don't have the same latest block"
+status 2 "{'height': 0, 'chain': ('b', 0)}"; not_ready "another genesis block" "the nodes don't have the same latest block" "The nodes are on different chains at height 0"
+stop 2; not_ready "a node down" "seed2's status page, TCP 19335, gives no valid status"
+start 2 page; genesis 2 2 2; ready "all well again"
+rm "$allowed"; refuses "without the list of who may connect" preflight
+
+for n in 1 2 3; do start $n; done; clean; check=(env -C "$tmp/trial" bash -e run)
 refuses "a private list in a public repository" watch
 contains "  ...is refused for that" "$(cat "$tmp/out")" "This repository is public"
 lacks "  ...and nothing is checked" "$(cat "$tmp/out" "$tmp/calls")" seed

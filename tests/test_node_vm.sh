@@ -1,16 +1,15 @@
 #!/usr/bin/env bash
 # permanent/setup-node.sh on a stand-in server (this machine, as root; CI
-# uses sudo), with the published release: what it installs, a second run, a
-# crash, a failed chain store, a wrong download, three nodes that find each
-# other by a private list, and an identity saved and put on another server as
-# README.md says. Needs openssh-server and iproute2.
+# uses sudo), with the published release: what it installs, who may connect to
+# the node, a second run, a crash, a failed chain store, a wrong download, three
+# nodes that find each other by a private list, and an identity saved and put on
+# another server as README.md says. Needs openssh-server and iproute2.
 #
 # It changes the machine: it creates, then removes, the user bqpcoin, the
-# node's services, the network namespaces trial*, and the paths below. So it
-# runs only on a disposable
-# machine (BQPCOIN_VM_TEST=1, which CI sets), and refuses to start, touching
-# nothing, if any of those already exists: everything it removes is then
-# something it made.
+# node's services, the services and network namespaces trial*, and the paths
+# below. So it runs only on a disposable machine (BQPCOIN_VM_TEST=1, which CI
+# sets), and refuses to start, touching nothing, if any of those already exists:
+# everything it removes is then something it made.
 # shellcheck source=tests/lib.sh
 . "$(dirname "$0")/lib.sh"
 echo "a permanent node: setup-node.sh, health, status-page"
@@ -35,8 +34,8 @@ cleanup_node() {
         echo "  diagnostics:"; journalctl -u 'bqpcoin*' -n 40 --no-pager 2>&1 | sed 's/^/    | /'
     fi
     if [ -e "$tmp/ssh/pid" ]; then kill "$(cat "$tmp/ssh/pid")"; fi
-    for n in "${!trial_pid[@]}"; do kill "${trial_pid[$n]}" 2>/dev/null || true; done
-    for n in 1 2 3 0; do ip netns del "trial$n" 2>/dev/null || true; done
+    systemctl stop trial1 trial2 trial3 2>/dev/null || true
+    for n in 1 2 3 0 -listed -stranger; do ip netns del "trial$n" 2>/dev/null || true; done
     systemctl disable --now "${units[@]}" 2>/dev/null || true
     swapoff /bqpcoin.swap 2>/dev/null || true
     cmp -s "$tmp/fstab" /etc/fstab || cp "$tmp/fstab" /etc/fstab
@@ -44,7 +43,6 @@ cleanup_node() {
     userdel bqpcoin 2>/dev/null || true
     systemctl daemon-reload
 }
-trial_pid=()
 trap cleanup_node EXIT
 cp -r "$root/permanent" "$tmp/permanent"
 setup() { bash "$tmp/permanent/setup-node.sh" "$@"; }
@@ -57,16 +55,79 @@ wait_for() { local n=$1; shift; for _ in $(seq "$n"); do if "$@" >/dev/null 2>&1
 
 arch=$(uname -m)
 version=$(sed -n 's/^version=//p' "$root/permanent/setup-node.sh")
-mkdir -p "$tmp/bad/v$version"
+mkdir -p "$tmp/bad/v$version" "$tmp/unable" "$tmp/ufw"
 echo "not bqpcoin" > "$tmp/bad/v$version/bqpcoin-$version-$arch-linux"
+# A server whose systemd can't filter: the script's try at it fails.
+printf '#!/bin/sh\nexit 1\n' > "$tmp/unable/systemd-run"
+# A stand-in for ufw: active, with the rules in a file, at first none.
+cat > "$tmp/ufw/ufw" <<'SH'
+#!/bin/sh
+if [ "$1" = status ]; then echo "Status: active"; cat "${0%/*}/rules"; else echo "$*" >> "${0%/*}/calls"; fi
+SH
+: > "$tmp/ufw/rules"
+chmod +x "$tmp/unable/systemd-run" "$tmp/ufw/ufw"
+# told DESCRIPTION CALL...: ufw was told that since the last time, and nothing else.
+told() {
+    local calls; calls=$(cat "$tmp/ufw/calls" 2>/dev/null || true); rm -f "$tmp/ufw/calls"
+    if [ "$calls" = "$(printf '%s\n' "${@:2}")" ]; then ok "$1"; else bad "$1; ufw was told: ${calls:-nothing}"; fi
+}
+for_all="allow 19333/tcp comment BQPCoin peers"
+for_page="allow 19335/tcp comment BQPCoin status page"
+for_one() { echo "allow proto tcp from $1 to any port 19333 comment BQPCoin peers"; }
+
+# Two other machines, each a network namespace with a link of its own to this one.
+listed=203.0.113.2 stranger=203.0.113.6
+ip netns add trial-listed; ip link add trial-listed type veth peer name eth0 netns trial-listed
+ip netns add trial-stranger; ip link add trial-stranger type veth peer name eth0 netns trial-stranger
+ip addr add 203.0.113.1/30 dev trial-listed; ip -n trial-listed addr add $listed/30 dev eth0
+ip addr add 203.0.113.5/30 dev trial-stranger; ip -n trial-stranger addr add $stranger/30 dev eth0
+for n in listed stranger; do ip link set "trial-$n" up; ip -n "trial-$n" link set eth0 up; done
+declare -A here=([listed]=203.0.113.1 [stranger]=203.0.113.5)  # this machine, for each
+# reaches WHO PORT: a connection from there to this machine is accepted.
+reaches() { ip netns exec "trial-$1" python3 -c 'import socket, sys; socket.create_connection((sys.argv[1], int(sys.argv[2])), timeout=3)' "${here[$1]}" "$2"; }
+# only_listed DESCRIPTION / everyone DESCRIPTION: who gets a connection to the node.
+only_listed() { check "$1: the listed machine connects" reaches listed 19333; refuses "  ...and a stranger doesn't" reaches stranger 19333; }
+everyone() { check "$1: the listed machine connects" reaches listed 19333; check "  ...and so does a stranger" reaches stranger 19333; }
+
+# Who may connect must be known before anything is installed.
+peers=$tmp/permanent/private-peers.txt
+refuses "a new server, without a word on who may connect" setup
+contains "  ...is asked" "$(cat "$tmp/out")" "who may connect to this node?"
+echo 0.0.0.0/0 > "$peers"; refuses "a list that isn't one of addresses" setup
+contains "  ...is refused for that" "$(cat "$tmp/out")" "private-peers.txt: line 1 is not one IPv4 address"
+echo $listed > "$peers"; refuses "a private list, and --public" setup --public
+contains "  ...contradict each other" "$(cat "$tmp/out")" "permanent/private-peers.txt is still here"
+PATH=$tmp/unable:$PATH refuses "a server that can't keep strangers out" setup
+contains "  ...is refused for that" "$(cat "$tmp/out")" "this server can't keep anyone out of the node"
 BQPCOIN_RELEASES=file://$tmp/bad refuses "a wrong download is refused" setup
 contains "  ...for its digest" "$(cat "$tmp/out")" "its SHAKE256 digest is"
-if [ -e /usr/local/bin/bqpcoin ] || [ -e /etc/systemd/system/bqpcoin.service ]; then bad "  ...but something was installed"; else ok "  ...and nothing is installed"; fi
+if [ -e /usr/local/bin/bqpcoin ] || [ -e /etc/systemd/system/bqpcoin.service ] || [ -e /etc/systemd/system/bqpcoin.service.d ]; then bad "  ...but something was installed"; else ok "  ...and by none of these is anything installed"; fi
 
-# As on a server with 1 GiB of memory and no swap.
+# The first installation, for the private trial, as on a server with 1 GiB of
+# memory, no swap, and ufw without a rule. A stranger knocks all the while: "no"
+# is an answer that nothing listens there, "in" a connection to the node.
+cat > "$tmp/knock" <<'PY'
+import socket, sys, time
+while True:
+    try:
+        socket.create_connection((sys.argv[1], 19333), timeout=0.2).close()
+        print('in', flush=True)
+    except ConnectionRefusedError:
+        print('no', flush=True)
+    except OSError:
+        print('nothing', flush=True)
+    time.sleep(0.01)
+PY
+ip netns exec trial-stranger python3 "$tmp/knock" "${here[stranger]}" > "$tmp/knocks" & knocker=$!
 printf 'MemTotal: 980000 kB\nSwapTotal: 0 kB\n' > "$tmp/meminfo"
-MEMINFO=$tmp/meminfo check "setup, with the published release" setup
+MEMINFO=$tmp/meminfo PATH=$tmp/ufw:$PATH check "setup, with the published release and a private list" setup
+kill $knocker; wait $knocker 2>/dev/null || true
+if [ "$(sort -u "$tmp/knocks" | xargs)" = "no nothing" ]; then ok "  ...never let a stranger in ($(wc -l < "$tmp/knocks") tries)"; else bad "a stranger who knocked meanwhile got: $(sort "$tmp/knocks" | uniq -c | xargs)"; fi
 out=$(cat "$tmp/out"); id=$(printed_id)
+contains "  ...says who may connect" "$out" "Who may connect to it: only the 1 address(es) in /etc/systemd/system/bqpcoin.service.d/peers.conf."
+told "  ...opens ufw for the listed address and the status page, and for nobody else" "$(for_one $listed)" "$for_page"
+only_listed "after the first installation"
+check "  ...who does get the status page, with the node's ID" ip netns exec trial-stranger curl -sf --max-time 10 "http://${here[stranger]}:19335/$id"
 if [ "$(stat -f -c %T /)" = overlayfs ]; then echo "  (no swap checks: this root filesystem can't hold a swap file)"
 else
     contains "a small server gets swap" "$(swapon --show=NAME --noheadings)" /bqpcoin.swap
@@ -87,19 +148,30 @@ done
 check "the hourly check accepts the status page" env PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$tmp/permanent" python3 -c 'import sys, watch; watch.fetch("127.0.0.1", sys.argv[1])' "$id"
 check "systemd finds nothing wrong with the units" systemd-analyze verify "${units[@]/#//etc/systemd/system/}"
 
-# A stand-in for ufw, active, whose operator lets in one peer only.
-mkdir "$tmp/ufw"
-cat > "$tmp/ufw/ufw" <<'SH'
-#!/bin/sh
-if [ "$1" = status ]; then printf 'Status: active\n\nTo          Action  From\n--          ------  ----\n19333/tcp   ALLOW   203.0.113.5\n'
-else echo "$*" >> "${0%/*}/calls"; fi
-SH
-chmod +x "$tmp/ufw/ufw"
+# Who may connect changes while the node runs.
 run=$(prop InvocationID)
-PATH=$tmp/ufw:$PATH check "setup again, now behind ufw" setup
-[ "$(prop InvocationID)" = "$run" ] && ok "  ...leaves the running node alone" || bad "the node was restarted"
-[ "$(cat "$tmp/ufw/calls")" = "allow 19335/tcp comment BQPCoin status page" ] \
-    && ok "  ...and the operator's rule for the peer port: it only opens the status page's" || bad "it told ufw: $(cat "$tmp/ufw/calls")"
+# same_run: the node wasn't restarted since then.
+same_run() { [ "$(prop InvocationID)" = "$run" ] && ok "  ...and the node ran on" || bad "the node was restarted"; }
+PATH=$tmp/ufw:$PATH check "setup again" setup
+told "  ...tells ufw the same" "$(for_one $listed)" "$for_page"; only_listed "  ...changes nothing"; same_run
+echo "$stranger # now listed" >> "$peers"; PATH=$tmp/ufw:$PATH check "an address more in the list" setup
+told "  ...is one more for ufw" "$(for_one $listed)" "$(for_one $stranger)" "$for_page"; everyone "  ...is let in"; same_run
+echo $listed > "$peers"; check "that address taken out" setup; only_listed "  ...is shut out"; same_run
+rm "$peers"; check "an update, with the list gone" setup; only_listed "  ...keeps what the server has"; same_run
+echo '[]' > "$tmp/permanent/private-nodes.json"; refuses "--public, with private nodes there" setup --public
+rm "$tmp/permanent/private-nodes.json"; only_listed "  ...changes nothing"
+printf '19335/tcp  ALLOW  Anywhere\n19333/tcp  ALLOW  %s\n' $listed > "$tmp/ufw/rules"
+PATH=$tmp/ufw:$PATH check "--public, when the trial has ended" setup --public
+contains "  ...says so" "$(cat "$tmp/out")" "Who may connect to it: anyone."
+told "  ...opens ufw to everyone" "$for_all"; everyone "  ...and the node"; same_run
+PATH=$tmp/ufw:$PATH check "an update after that" setup
+told "  ...leaves the operator's rules for the peer port alone"; everyone "  ...changes nothing"; same_run
+echo "[{\"name\": \"seed2\", \"host\": \"$listed\", \"port\": 19333, \"node_id\": \"$id\"}]" > "$tmp/permanent/private-nodes.json"
+refuses "private nodes on a server that anyone may connect to" setup
+contains "  ...are refused for that" "$(cat "$tmp/out")" "anyone may connect to this node, but"
+rm "$tmp/permanent/private-nodes.json"
+echo $listed > "$peers"; check "a list on such a server" setup; only_listed "  ...closes it"; same_run
+
 python3 - "$tmp/permanent/nodes.json" "$id" <<'PY'
 import json, sys
 path, node_id = sys.argv[1:]
@@ -110,16 +182,20 @@ PY
 check "setup with a node in nodes.json" setup
 contains "  ...which becomes a seed" "$(tr '\0' ' ' < "/proc/$(prop MainPID)/cmdline")" "--seed $id@seed1.invalid:19333 "
 other=bqp1486cb1ad4651375e84be305d9661797a701f50a8f66b0688e9d9e7dfab43dc01225368b8ea225da23468b10fd8b709614fcb4b62b4797c7016cc8ba789f049767690fe02
-echo "[{\"name\": \"seed2\", \"host\": \"seed2.invalid\", \"port\": 19333, \"node_id\": \"$other\"}]" > "$tmp/permanent/private-nodes.json"
+echo "[{\"name\": \"seed2\", \"host\": \"$listed\", \"port\": 19333, \"node_id\": \"$other\"}]" > "$tmp/permanent/private-nodes.json"
 check "setup with a private node" setup
-contains "  ...which becomes a seed too" "$(tr '\0' ' ' < "/proc/$(prop MainPID)/cmdline")" "--seed $id@seed1.invalid:19333 --seed $other@seed2.invalid:19333 "
+contains "  ...which becomes a seed too" "$(tr '\0' ' ' < "/proc/$(prop MainPID)/cmdline")" "--seed $id@seed1.invalid:19333 --seed $other@$listed:19333 "
 
-# The private trial (README.md) with a made-up list: three nodes, run as the
-# service runs one, each in a network namespace of its own. The bridge between
-# them, in trial0, leads nowhere else. nodes.json lists none of them. A node
-# takes these addresses for public ones, but they are reserved, and nobody's.
+# The private trial (README.md) with made-up lists: three nodes, run as the
+# service runs one, each in a network namespace of its own, and none of them
+# admits anyone but the three. The bridge between them, in trial0, leads nowhere
+# else. nodes.json lists none of them. A node takes these addresses for public
+# ones, but they are reserved, and nobody's.
 command=$(sed -n 's/^ExecStart=//p' "$root/permanent/bqpcoin.service")
 address=("" 198.18.0.1 198.19.0.1 192.88.99.1)
+printf '%s\n' "${address[@]:1}" > "$peers"
+mapfile -t only < <(printf '%s\n' any localhost; python3 "$tmp/permanent/nodes.py" peers)
+only=("${only[@]/#/--property=IPAddressAllow=}"); only[0]=--property=IPAddressDeny=any
 ip netns add trial0
 ip -n trial0 link add name br0 type bridge
 ip -n trial0 link set br0 up
@@ -135,15 +211,15 @@ done
 # trial N SEEDS: starts node N (again).
 trial() {
     local run=${command/\/var\/lib\/bqpcoin/$tmp/trial/$1}
-    if [ -n "${trial_pid[$1]:-}" ]; then kill "${trial_pid[$1]}"; wait "${trial_pid[$1]}" 2>/dev/null || true; fi
+    systemctl stop "trial$1" 2>/dev/null || true
     # shellcheck disable=SC2086 # in words, as systemd splits it
-    ip netns exec "trial$1" ${run/\$SEEDS/$2} > "$tmp/trial/$1.log" 2>&1 & trial_pid[$1]=$!
+    systemd-run --quiet --collect --unit="trial$1" --property=NetworkNamespacePath="/run/netns/trial$1" "${only[@]}" ${run/\$SEEDS/$2}
 }
 info() { ip netns exec "trial$1" /usr/local/bin/bqpcoin rpc getinfo --network test --datadir "$tmp/trial/$1" | field "$2"; }
 connected() { for n in 1 2 3; do [ "$(info $n peers)" = 2 ] || return 1; done; }
 nodes=""
 for n in 1 2 3; do
-    trial $n --no-default-seeds; wait_for 20 info $n node_id || bad "node $n of the trial: $(tail -3 "$tmp/trial/$n.log")"
+    trial $n --no-default-seeds; wait_for 20 info $n node_id || bad "node $n of the trial: $(journalctl -u "trial$n" -n 3 --no-pager)"
     nodes+="${nodes:+, }{\"name\": \"seed$n\", \"host\": \"${address[n]}\", \"port\": 19333, \"node_id\": \"$(info $n node_id)\"}"
 done
 python3 -c 'import json,sys; d = json.load(open(sys.argv[1])); d["nodes"] = []; json.dump(d, open(sys.argv[1], "w"))' "$tmp/permanent/nodes.json"
@@ -153,7 +229,7 @@ for n in 1 2 3; do trial $n "$seeds"; done
 wait_for 60 connected && ok "three nodes with a private list: each has the other two as peers" \
     || bad "the trial's nodes have $(info 1 peers), $(info 2 peers) and $(info 3 peers) peers"
 contains "  ...while nodes.json lists none" "$(python3 "$tmp/permanent/nodes.py" check "$tmp/permanent/nodes.json")" "0 permanent nodes"
-for n in 1 2 3; do kill "${trial_pid[n]}"; done
+systemctl stop trial1 trial2 trial3
 rm "$tmp/permanent/private-nodes.json"  # the node below isn't to look for them
 
 run=$(prop InvocationID)
@@ -219,9 +295,14 @@ unsaved "saving it again from a server that is down" "${steps[0]/@server/@gone}"
 step 1 "stopping the old server's node"
 [ "$(prop ActiveState)" = inactive ] && ok "  ...it has stopped" || bad "the old node: $(prop ActiveState)"
 mv /var/lib/bqpcoin "$tmp/old-server"
-step 2 "on a new server"
+rm -r /etc/systemd/system/bqpcoin.service.d; mv "$peers" "$tmp/peers"
+unsaved "on a new server that has no list" "${steps[2]}"
+contains "  ...is refused for that" "$(cat "$tmp/out")" "who may connect to this node?"
+[ ! -e /var/lib/bqpcoin ] && ok "  ...and nothing is there yet" || bad "there is a /var/lib/bqpcoin"
+echo $listed > "$peers"; step 2 "on a new server that has it"
 [ "$(page | field node_id)" = "$id" ] && ok "  ...the node ID is the same" || bad "the node ID is now $(page | field node_id)"
 contains "  ...and setup prints it" "$(cat "$tmp/shown")" "\"node_id\": \"$id\""
+only_listed "  ...and from the start"
 for form in "base64 -w0" "od -An -v -tx1"; do
     lacks "none of this showed the key (${form%% *})" "$(cat "$tmp/shown"; echo "$out")" "$($form "$tmp/original.key" | tr -d ' \n')"
 done

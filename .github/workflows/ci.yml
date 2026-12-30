@@ -4,7 +4,8 @@
 # script, run-step and wallet-create, the guard, the recorder, qualify's
 # record and delete steps, the teardown, the safeguard's lease rule, and the
 # permanent testnet's node list, the nodes' check of themselves, the hourly
-# check of them and the backup of their identities. One test is not stubbed:
+# check of them, the one before the private trial, and the backup of their
+# identities. One test is not stubbed:
 # permanent/setup-node.sh sets up a node on the runner, with the published
 # release, and its identity is saved and restored over SSH.
 name: CI
