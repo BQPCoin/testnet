@@ -8,10 +8,10 @@
    can't start on a full one, and at most every ten minutes. A node that
    somebody stopped stays stopped.
 2. Writes /run/bqpcoin-health/status.json, which the status page shows anyone
-   who knows the node's ID: its height and latest blocks, how many peers it has or
-   since when it has none, and how full the disk is. It doesn't say who the
-   peers are, and gives the disk in steps of ten percent only, so as not to
-   tell anyone who wants to fill it how much that takes.
+   who knows the node's ID: its height and latest blocks, how many peers it
+   has or since when it has none, and how full the disk is. It doesn't say who
+   the peers are, and gives the disk in steps of ten percent only, so as not
+   to tell anyone who wants to fill it how much that takes.
 
 BQPCOIN_HEALTH_ROOM_MIB and BQPCOIN_HEALTH_MIN_UPTIME override the two
 limits (tests).

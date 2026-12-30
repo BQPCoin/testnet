@@ -127,8 +127,11 @@ issues are private too.
    python3 testnet/permanent/nodes.py seeds bqpcoin-trial/private-nodes.json
    ```
 
-   The rule above is for them too. A node's log shows its peers' addresses, so
-   those have to come out of it before it goes into a public bug report.
+   The rule above is for them too. They start their nodes with `--seeds-only`
+   (which excludes `--listen`), as [the miner](#connecting-a-miner) does: a node
+   that strangers can connect to tells them the addresses it knows, and so these
+   nodes'. A node's log shows its peers' addresses too, so those have to come out
+   of it before it goes into a public bug report.
 7. **[Connect a miner](#connecting-a-miner).** There are no blocks before that.
 
 A participant whose address changes is shut out until the firewall's rule has
