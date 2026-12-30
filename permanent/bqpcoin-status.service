@@ -1,4 +1,5 @@
-# The node's status page, http://THIS_SERVER:19335/ (permanent/status-page).
+# The node's status page, http://THIS_SERVER:19335/NODE_ID
+# (permanent/status-page).
 # It is open to the internet beside the node, so it gets little: no
 # privileges, no sight of the node's data, and a tenth of a CPU.
 [Unit]
@@ -7,6 +8,7 @@ After=network-online.target
 Wants=network-online.target
 
 [Service]
+EnvironmentFile=/etc/default/bqpcoin-status
 ExecStart=/usr/local/lib/bqpcoin/status-page
 Restart=always
 RestartSec=10

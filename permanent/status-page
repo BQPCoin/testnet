@@ -1,15 +1,21 @@
 #!/usr/bin/env python3
-"""The node's status page: answers any HTTP request on TCP 19335 with the
-status that permanent/health writes every minute. It works nothing out.
+"""The node's status page, http://THIS_SERVER:19335/NODE_ID: the status that
+permanent/health writes every minute. It works nothing out.
+
+Any other request is closed unanswered. So whoever scans the internet for open
+ports doesn't learn what runs here: that takes the node's ID, from a list of
+the nodes or from the node itself.
 
 A flood of requests must not hurt the node beside it, or silence the page:
 at most 64 connections at once, 4 from one address, 10 seconds each. More
-are closed unanswered. bqpcoin-status.service limits its CPU and memory.
+are closed unanswered too. bqpcoin-status.service limits its CPU and memory.
 """
 import asyncio
 import collections
+import os
 
 STATUS = '/run/bqpcoin-health/status.json'
+PAGE = b'/' + os.environ['NODE_ID'].encode()  # from /etc/default/bqpcoin-status
 connections = collections.Counter()  # by address
 
 
@@ -19,7 +25,9 @@ async def answer(reader, writer):
     try:
         if connections.total() <= 64 and connections[source] <= 4:
             async with asyncio.timeout(10):
-                await reader.readuntil(b'\r\n\r\n')
+                request = await reader.readuntil(b'\r\n\r\n')
+                if request.split(b' ')[1:2] != [PAGE]:
+                    return
                 try:
                     with open(STATUS, 'rb') as f:
                         body = f.read()

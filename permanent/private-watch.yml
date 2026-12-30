@@ -1,0 +1,30 @@
+# The hourly check of nodes whose addresses aren't published yet. It doesn't
+# run here. Put it in a private repository, as .github/workflows/watch.yml,
+# beside the list of those nodes, private-nodes.json: its log and its issues
+# are then private too (README.md in BQPCoin/testnet, "The private trial").
+name: watch
+on:
+  schedule:
+    - cron: "41 * * * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+  issues: write
+# Two at once could open two issues.
+concurrency: watch
+jobs:
+  watch:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/checkout@v5
+        with:
+          repository: BQPCoin/testnet
+          path: testnet
+      - name: Check the private nodes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp private-nodes.json testnet/permanent/
+          python3 testnet/permanent/watch.py

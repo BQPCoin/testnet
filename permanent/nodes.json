@@ -1,5 +1,5 @@
 {
-  "comment": "The permanent testnet's nodes (README.md, \"The permanent testnet\"). Each has a name, a host (a DNS name or an IPv4 address), a port, and the node_id that permanent/setup-node.sh prints. From this list setup-node.sh makes the nodes each other's seeds, and the hourly watch workflow knows what to check. A release's default seeds are its entries as NODE_ID@HOST:PORT.",
+  "comment": "The permanent testnet's nodes (README.md, \"The permanent testnet\"). Each has a name, a host (a DNS name or an IPv4 address), a port, and the node_id that permanent/setup-node.sh prints. From this list setup-node.sh makes the nodes each other's seeds, and the hourly watch workflow knows what to check. A release's default seeds are its entries as NODE_ID@HOST:PORT. This file is public: a node whose address isn't published yet isn't listed here (README.md, \"The private trial\").",
   "alerts": {
     "hours_without_block": 3,
     "disk_percent": 70
