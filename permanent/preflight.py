@@ -13,6 +13,7 @@ to connect yet: private-peers.txt, beside this script, has just the three.
 
 Exits 1 if anything is missing. It only looks, and shows no address.
 """
+import re
 import sys
 import time
 
@@ -33,6 +34,7 @@ def missing(config, allowed, seen, now):
         found.append(f"{nodes.PEERS.name} has an address that isn't one of the nodes': "
                      "nobody else is to connect before this check has passed")
     known = {node['name']: s for node, (_, _, s) in zip(config['nodes'], seen) if s and 'height' in s}
+    releases = set()
     for name, s in known.items():
         if s['peers'] < NODES - 1:
             found.append(f"{name} has {s['peers']} peer(s): it isn't connected to both other nodes")
@@ -40,9 +42,14 @@ def missing(config, allowed, seen, now):
             found.append(f"{name} has {s['peers']} peers: it isn't connected to the other nodes only")
         if s['time'] - now > FRESH:
             found.append(f"{name}'s clock is {watch.duration(s['time'] - now)} ahead of this computer's: its status may be old")
-        if s.get('version') == TOO_OLD:
+        release = s.get('version')
+        if not isinstance(release, str) or not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?', release):
+            found.append(f"{name}'s status doesn't say which release it runs")
+            continue
+        releases.add(release)
+        if release == TOO_OLD:
             found.append(f"{name} runs {TOO_OLD}, which is too old for the trial")
-    if len({str(s.get('version')) for s in known.values()}) > 1:
+    if len(releases) > 1:
         found.append("the nodes don't run the same release")
     if len({s['tip'] for s in known.values()}) > 1:
         found.append("the nodes don't have the same latest block")
@@ -53,7 +60,7 @@ def main():
     if len(sys.argv) != 2:
         sys.exit(__doc__)
     try:
-        config, allowed = nodes.load(sys.argv[1]), nodes.peers()
+        config, allowed = nodes.load(sys.argv[1], private_only=True), nodes.peers()
     except (OSError, ValueError, KeyError, TypeError) as e:
         sys.exit(f'NOT READY: {"missing " if isinstance(e, KeyError) else ""}{e}')
     seen = watch.look_at_all(config)

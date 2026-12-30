@@ -66,6 +66,7 @@ echo "{\"nodes\": [$(entry seed2 hidden.example.org "$id2")]}" > "$private"
 refuses "one that is a whole nodes.json" all check
 says "a private node without its ID" '[{"name": "seed2", "host": "hidden.example.org", "port": 19333}]' ": needs exactly name, host, port and node_id"
 says "a private node with a mistyped address" "[$(entry seed2 "hidden example.org" "$id2")]" "seed2: host: a DNS name or an IPv4 address"
+says "a private node with a mistyped port" "[$(entry seed2 hidden.example.org "$id2" | sed s/19333/19335/)]" "seed2: port: not 19333, which its node listens on"
 says "a node in both lists" "[$(entry seed1 hidden.example.org "$id1")]" "seed1: another node has the same name"
 
 # The addresses that may connect to private nodes. A mistake isn't quoted.

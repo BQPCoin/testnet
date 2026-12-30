@@ -8,11 +8,13 @@ echo "watch.py, preflight.py"
 mkdir -p "$tmp/bin" "$tmp/permanent" "$tmp/nodes"
 cp "$root/permanent/"*.py "$tmp/permanent/"
 
-# A stand-in node. $tmp/nodes/NAME.json is what its status page answers, to a
-# request for the node ID and to no other.
+# A stand-in node. $tmp/nodes/N.json is what its status page answers, to a
+# request for the node ID and to no other. N.json.tried is there once somebody
+# has connected to one of its ports.
 cat > "$tmp/node.py" <<'PY'
 import http.server, os, socket, sys, threading
 name, ip, ports, status, node_id = sys.argv[1:]
+def tried(): open(status + '.tried', 'w').close()
 class Page(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path != '/' + node_id: return
@@ -20,10 +22,12 @@ class Page(http.server.BaseHTTPRequestHandler):
         self.send_response(200); self.send_header('Content-Length', str(len(body))); self.end_headers()
         self.wfile.write(body)
     def log_message(self, *a): pass
+class Pages(http.server.ThreadingHTTPServer):
+    def verify_request(self, *a): tried(); return True
 if 'peer' in ports:
     peer = socket.create_server((ip, 19333))
-    threading.Thread(target=lambda: [peer.accept()[0].close() for _ in iter(int, 1)], daemon=True).start()
-page = http.server.ThreadingHTTPServer((ip, 19335), Page) if 'page' in ports else None
+    threading.Thread(target=lambda: [(peer.accept()[0].close(), tried()) for _ in iter(int, 1)], daemon=True).start()
+page = Pages((ip, 19335), Page) if 'page' in ports else None
 open(status + '.up', 'w').close()
 page.serve_forever() if page else threading.Event().wait()
 PY
@@ -251,11 +255,27 @@ refuses "a node that the others may not reach" preflight; contains "  ...is name
 genesis 2 2 2; printf '127.1.0.1\n127.2.0.1\n127.3.0.1\n127.9.0.1 # a miner\n' > "$allowed"
 not_ready "somebody else let in already" "private-peers.txt has an address that isn't one of the nodes'"
 printf '127.1.0.1\n127.2.0.1\n127.3.0.1\n' > "$allowed"
-start 2; not_ready "a node that lets this computer in" "seed2's peer port, TCP 19333, lets strangers in"
-start 2 page
+# In a list like nodes.json, which is for published nodes, an open port is right.
+mv "$tmp/trial/private-nodes.json" "$tmp/array"
+echo "{\"alerts\": {\"hours_without_block\": 3, \"disk_percent\": 70}, \"nodes\": $(cat "$tmp/array")}" > "$tmp/trial/private-nodes.json"
+tried() { find "$tmp/nodes" -name '*.tried' | wc -l; }
+for n in 1 2 3; do start $n; done; rm -f "$tmp/nodes/"*.tried
+refuses "a list in the public one's format, of nodes that let anyone in" preflight
+contains "  ...is refused for that" "$(cat "$tmp/out")" "NOT READY: not a JSON list of nodes"
+[ "$(tried)" = 0 ] && ok "  ...before any node is tried" || bad "  ...after $(tried) nodes were tried"
+mv "$tmp/array" "$tmp/trial/private-nodes.json"
+not_ready "the same nodes in a private list" "seed1's peer port, TCP 19333, lets strangers in" "seed2's peer port" "seed3's peer port"
+[ "$(tried)" = 3 ] && ok "  ...and each was tried" || bad "  ...after $(tried) nodes were tried"
+for n in 1 2 3; do start $n page; done
 status 2 "{'height': 0, 'time': -240}"; not_ready "a status four minutes old" "seed2's status is 4 min old"
 status 2 "{'height': 0, 'time': 240}"; not_ready "a clock four minutes fast" "seed2's clock is 3 min ahead of this computer's"
 status 2 "{'height': 0, 'version': '0.1.0-rc.3'}"; not_ready "another release" "the nodes don't run the same release"
+status 2 "{'height': 0}" "del s['version']"; not_ready "a status without the release" "seed2's status doesn't say which release it runs"
+for v in "del s['version']" "s['version'] = ''" "s['version'] = ' '" "s['version'] = None" "s['version'] = 'unknown'"; do
+    for n in 1 2 3; do status $n "{'height': 0}" "$v"; done
+    not_ready "all three: $v" "seed1's status doesn't say which release it runs" "seed2's status" "seed3's status"
+done
+genesis 2 2 2
 status 2 "{'height': 0, 'version': '0.1.0-rc.1'}"; not_ready "the first release" "seed2 runs 0.1.0-rc.1, which is too old for the trial" "the nodes don't run the same release"
 status 2 "{'id': 9, 'height': 0}"; not_ready "another identity" "seed2's node ID isn't the listed one"
 status 2 "{'height': 1}"; not_ready "one node a block ahead" "the nodes don't have the same latest block"

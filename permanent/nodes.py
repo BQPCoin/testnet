@@ -22,6 +22,7 @@ from pathlib import Path
 FILE = Path(__file__).with_name('nodes.json')
 PRIVATE = FILE.with_name('private-nodes.json')
 PEERS = FILE.with_name('private-peers.txt')
+PORT = 19333  # what the nodes listen on (bqpcoin.service)
 CHECKSUM_TAG = b'BQPCOIN/address-checksum/v1'
 
 
@@ -65,16 +66,17 @@ def peers():
     return found
 
 
-def load(path=None):
+def load(path=None, private_only=False):
     """nodes.json with the private nodes added, or with PATH's nodes alone.
-    Those of a private list are in 'private' too. ValueError says what is
-    wrong with them."""
+    Those of a private list are in 'private' too, and with PRIVATE_ONLY PATH
+    must be one. ValueError says what is wrong with them."""
     d = json.loads(FILE.read_text())
     if path is None:
         d['private'] = private()
     else:
         given = json.loads(Path(path).read_text())
-        d = {**given, 'private': []} if isinstance(given, dict) else {**d, 'nodes': [], 'private': entries(given)}
+        published = isinstance(given, dict) and not private_only
+        d = {**given, 'private': []} if published else {**d, 'nodes': [], 'private': entries(given)}
     d['nodes'] += d['private']
     alerts = d['alerts']
     if not (type(alerts['hours_without_block']) in (int, float) and alerts['hours_without_block'] > 0):
@@ -99,6 +101,11 @@ def load(path=None):
             if what in seen:
                 raise ValueError(f'{n["name"]}: another node has the same {what[0]}')
             seen.add(what)
+    # Every check wants a private node's port closed. A mistyped one is, too, so
+    # nothing else would show the mistake.
+    for n in d['private']:
+        if n['port'] != PORT:
+            raise ValueError(f'{n["name"]}: port: not {PORT}, which its node listens on')
     if d['private'] and PEERS.exists():
         allowed = peers()
         for n in d['private']:
