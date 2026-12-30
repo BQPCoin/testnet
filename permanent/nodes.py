@@ -1,8 +1,13 @@
 #!/usr/bin/env python3
-"""permanent/nodes.json, read and checked.
+"""The permanent testnet's nodes, read and checked: those of nodes.json, and
+those of private-nodes.json beside it, if there is one. That one has the nodes
+whose addresses aren't published yet, as a JSON list of the same entries. git
+ignores it here (README.md, "The private trial").
 
-    nodes.py check [FILE]   say what it holds, or what is wrong (exit 1)
+    nodes.py check [FILE]   say what they are, or what is wrong (exit 1)
     nodes.py seeds [FILE]   the nodes as bqpcoin's --seed options, one line
+
+With FILE, which can be of either kind, only the nodes in it.
 """
 import hashlib
 import json
@@ -11,6 +16,7 @@ import sys
 from pathlib import Path
 
 FILE = Path(__file__).with_name('nodes.json')
+PRIVATE = FILE.with_name('private-nodes.json')
 CHECKSUM_TAG = b'BQPCOIN/address-checksum/v1'
 
 
@@ -24,9 +30,30 @@ def node_id_ok(s):
     return hashlib.shake_256(tagged).digest(4) == raw[64:]
 
 
-def load(path=FILE):
-    """The file's contents; ValueError says what is wrong with them."""
-    d = json.loads(Path(path).read_text())
+def entries(d):
+    """The nodes of a private list, whose JSON is D."""
+    if not isinstance(d, list) or not all(isinstance(n, dict) for n in d):
+        raise ValueError('not a JSON list of nodes')
+    return d
+
+
+def private():
+    """The private list's nodes; none if there is no such file."""
+    try:
+        return entries(json.loads(PRIVATE.read_text())) if PRIVATE.exists() else []
+    except ValueError as e:
+        raise ValueError(f'{PRIVATE.name}: {e}') from None
+
+
+def load(path=None):
+    """nodes.json with the private nodes added, or with PATH's nodes alone.
+    ValueError says what is wrong with them."""
+    d = json.loads(FILE.read_text())
+    if path is None:
+        d['nodes'] += private()
+    else:
+        given = json.loads(Path(path).read_text())
+        d = given if isinstance(given, dict) else {**d, 'nodes': entries(given)}
     alerts = d['alerts']
     if not (type(alerts['hours_without_block']) in (int, float) and alerts['hours_without_block'] > 0):
         raise ValueError('alerts.hours_without_block: not a positive number')
@@ -56,11 +83,11 @@ def load(path=FILE):
 def main():
     if len(sys.argv) not in (2, 3) or sys.argv[1] not in ('check', 'seeds'):
         sys.exit(__doc__)
-    path = sys.argv[2] if len(sys.argv) == 3 else FILE
+    path = sys.argv[2] if len(sys.argv) == 3 else None
     try:
         nodes = load(path)['nodes']
     except (OSError, ValueError, KeyError, TypeError) as e:
-        sys.exit(f'{path}: {"missing " if isinstance(e, KeyError) else ""}{e}')
+        sys.exit(f'{path or "the permanent nodes"}: {"missing " if isinstance(e, KeyError) else ""}{e}')
     if sys.argv[1] == 'check':
         print(f'{len(nodes)} permanent nodes' + ''.join(f'\n  {n["name"]}  {n["host"]}:{n["port"]}' for n in nodes))
     else:

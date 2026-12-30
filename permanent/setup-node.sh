@@ -11,16 +11,18 @@
 #   SHAKE256 digest is the one below;
 # * the user bqpcoin, and /var/lib/bqpcoin, the node's data directory;
 # * bqpcoin.service: the node, started at boot and whenever it ends, with
-#   the nodes of nodes.json as seeds. It doesn't mine;
+#   the listed nodes (nodes.py) as seeds. It doesn't mine;
 # * bqpcoin-health.timer: every minute, recovers the node from a storage
 #   failure and writes its status (permanent/health);
-# * bqpcoin-status.service: that status on TCP 19335, for the hourly check;
+# * bqpcoin-status.service: that status on TCP 19335, for the hourly check, and
+#   for nobody who doesn't know the node's ID;
 # * a 2 GiB swap file, if the server has less than 2 GiB of memory;
-# * where ufw is active, rules that admit TCP 19333 and 19335.
+# * where ufw is active, rules that admit TCP 19333 and 19335 from anywhere. A
+#   port that already has a rule keeps it: it may admit only some.
 #
 # Safe to run again. That is also how to update a node, after a change to
-# nodes.json or to the release below: `git pull`, then run it. The node is
-# restarted only if something of its own changed.
+# the list of nodes or to the release below. The node is restarted only if
+# something of its own changed.
 #
 # --identity FILE   for a server that replaces another: start with that
 #                   node's saved identity.key (-: from standard input), so
@@ -129,19 +131,19 @@ if [ -n "$identity" ] && [ ! -e "$data/identity.key" ]; then
 fi
 put 755 "$stage/bqpcoin" "$bin"
 put 644 "$here/bqpcoin.service" /etc/systemd/system/bqpcoin.service
-printf '# Written by permanent/setup-node.sh from permanent/nodes.json.\nSEEDS="%s"\n' \
+printf '# Written by permanent/setup-node.sh from the list of nodes (permanent/nodes.py).\nSEEDS="%s"\n' \
     "${seeds:---no-default-seeds}" > "$stage/default"
 put 644 "$stage/default" /etc/default/bqpcoin
 
 systemctl daemon-reload
 systemctl enable --quiet bqpcoin.service bqpcoin-health.timer bqpcoin-status.service
-systemctl restart bqpcoin-health.timer bqpcoin-status.service
+systemctl restart bqpcoin-health.timer
 if [ -n "$changed" ] || ! systemctl is-active --quiet bqpcoin.service; then
     systemctl restart bqpcoin.service
 fi
-if command -v ufw >/dev/null && ufw status | grep -q '^Status: active'; then
-    ufw allow 19333/tcp comment 'BQPCoin peers' >/dev/null
-    ufw allow 19335/tcp comment 'BQPCoin status page' >/dev/null
+if command -v ufw >/dev/null && rules=$(ufw status) && grep -q '^Status: active' <<<"$rules"; then
+    grep -q '^19333' <<<"$rules" || ufw allow 19333/tcp comment 'BQPCoin peers' >/dev/null
+    grep -q '^19335' <<<"$rules" || ufw allow 19335/tcp comment 'BQPCoin status page' >/dev/null
 fi
 
 # The node is up once it answers its RPC: a new status then has its ID.
@@ -155,17 +157,29 @@ for _ in $(seq 60); do
     sleep 2
 done
 [ -n "$node_id" ] || die "the node doesn't answer; see: journalctl -u bqpcoin -n 50"
+printf '# Written by permanent/setup-node.sh. The status page is for whoever knows this ID.\nNODE_ID=%s\n' \
+    "$node_id" > "$stage/status"
+put 644 "$stage/status" /etc/default/bqpcoin-status
+systemctl restart bqpcoin-status.service
+for _ in $(seq 40); do
+    if curl -s --max-time 5 -o /dev/null "http://127.0.0.1:19335/$node_id"; then page=yes; break; fi
+    sleep 0.5
+done
+[ -n "${page:-}" ] || die "the status page doesn't answer; see: journalctl -u bqpcoin-status -n 50"
 cat <<DONE
 
 bqpcoin $version is running, with $(wc -w <<<"${seeds//--seed/}") seed(s).
 
-For permanent/nodes.json:
+Its entry in the list of nodes:
   {"name": "NAME", "host": "THIS_SERVERS_DNS_NAME_OR_IPV4", "port": 19333,
    "node_id": "$node_id"}
 
 Next:
+* Until the nodes are published, that entry belongs nowhere public, but in the
+  private list: https://github.com/BQPCoin/testnet#the-private-trial
+  After that, in nodes.json: https://github.com/BQPCoin/testnet#adding-a-node
 * Let TCP 19333 (peers) and 19335 (status page) through the provider's
-  firewall, if it has one.
+  firewall, if it has one. In the private trial, 19333 isn't for everyone.
 * Save this node's identity, $data/identity.key. Releases will know
   the node by it, and it can't be made again. How to, without showing it:
   https://github.com/BQPCoin/testnet#a-nodes-identity

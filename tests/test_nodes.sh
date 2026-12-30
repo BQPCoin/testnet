@@ -30,4 +30,41 @@ file "$id1" 192.0.2.7 19333 "$id2" 0; refuses "an alert after no time at all" no
 file "$id1" 192.0.2.7 19333 "$id2" 3 75; refuses "a disk limit between two steps of ten percent" nodes check
 echo '{"alerts": {"hours_without_block": 3, "disk_percent": 70}, "nodes": [{"name": "seed1"}]}' > "$tmp/nodes.json"
 refuses "a node without its host, port and ID" nodes seeds
+
+# The private list, in a copy whose nodes.json has seed1 alone.
+mkdir "$tmp/permanent"; cp "$root/permanent/nodes.py" "$tmp/permanent/"
+entry() { echo "{\"name\": \"$1\", \"host\": \"$2\", \"port\": 19333, \"node_id\": \"$3\"}"; }
+echo "{\"alerts\": {\"hours_without_block\": 3, \"disk_percent\": 70}, \"nodes\": [$(entry seed1 192.0.2.7 "$id1")]}" > "$tmp/permanent/nodes.json"
+all() { python3 -B "$tmp/permanent/nodes.py" "$1"; }
+one="--seed $id1@192.0.2.7:19333"
+two="--seed $id2@hidden.example.org:19333"
+[ "$(all seeds)" = "$one" ] && ok "no private list: only the published nodes" || bad "seeds: $(all seeds)"
+private=$tmp/permanent/private-nodes.json
+echo "[$(entry seed2 hidden.example.org "$id2")]" > "$private"
+[ "$(all seeds)" = "$one $two" ] && ok "a private list adds its nodes" || bad "with a private list: $(all seeds)"
+[ "$(python3 -B "$tmp/permanent/nodes.py" seeds "$private")" = "$two" ] \
+    && ok "  ...and has them alone if it is named" || bad "that list alone: $(python3 -B "$tmp/permanent/nodes.py" seeds "$private")"
+# says DESCRIPTION LIST TEXT: LIST is refused for TEXT, beside nodes.json and
+# by itself, and isn't quoted.
+says() {
+    local got file
+    echo "$2" > "$private"
+    for file in "" "$private"; do
+        if got=$(python3 -B "$tmp/permanent/nodes.py" check ${file:+"$file"} 2>&1); then
+            # A node in both lists is wrong only where both are read.
+            [ -n "$file" ] && [[ $3 == *"another node"* ]] || bad "$1: accepted"
+            continue
+        fi
+        contains "$1${file:+, by itself}" "$got" "$3"
+        lacks "  ...without showing it" "$got" hidden
+    done
+}
+says "a private list that isn't JSON" "[$(entry seed2 hidden.example.org "$id2")" "private-nodes.json: Expecting ',' delimiter: line 2 column 1"
+says "one of addresses" '["hidden.example.org"]' "private-nodes.json: not a JSON list of nodes"
+echo "{\"nodes\": [$(entry seed2 hidden.example.org "$id2")]}" > "$private"
+refuses "one that is a whole nodes.json" all check
+says "a private node without its ID" '[{"name": "seed2", "host": "hidden.example.org", "port": 19333}]' ": needs exactly name, host, port and node_id"
+says "a private node with a mistyped address" "[$(entry seed2 "hidden example.org" "$id2")]" "seed2: host: a DNS name or an IPv4 address"
+says "a node in both lists" "[$(entry seed1 hidden.example.org "$id1")]" "seed1: another node has the same name"
+check "git ignores the private file" git -C "$root" check-ignore -q permanent/private-nodes.json
 finish

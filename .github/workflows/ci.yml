@@ -24,7 +24,7 @@ jobs:
           curl -sSL -o al.tgz https://github.com/rhysd/actionlint/releases/download/v1.7.7/actionlint_1.7.7_linux_amd64.tar.gz
           echo "023070a287cd8cccd71515fedc843f1985bf96c436b7effaecce67290e7e0757  al.tgz" | sha256sum -c -
           tar -xzf al.tgz actionlint
-      - run: ./actionlint -shellcheck "$(command -v shellcheck)" .github/workflows/*.yml
+      - run: ./actionlint -shellcheck "$(command -v shellcheck)" .github/workflows/*.yml permanent/private-watch.yml
       - run: shellcheck -x -s bash ops/*.sh setup/*.sh setup/wallet-create permanent/*.sh tests/*.sh
       - run: python3 -m py_compile setup/run-step ops/expired.py permanent/*.py permanent/health permanent/status-page
   test:

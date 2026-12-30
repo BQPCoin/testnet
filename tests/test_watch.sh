@@ -7,12 +7,14 @@ echo "watch.py"
 mkdir -p "$tmp/bin" "$tmp/permanent" "$tmp/nodes"
 cp "$root/permanent/"*.py "$tmp/permanent/"
 
-# A stand-in node. $tmp/nodes/NAME.json is what its status page answers.
+# A stand-in node. $tmp/nodes/NAME.json is what its status page answers, to a
+# request for the node ID and to no other.
 cat > "$tmp/node.py" <<'PY'
 import http.server, os, socket, sys, threading
-name, ip, ports, status = sys.argv[1:]
+name, ip, ports, status, node_id = sys.argv[1:]
 class Page(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
+        if self.path != '/' + node_id: return
         body = open(status, 'rb').read()
         self.send_response(200); self.send_header('Content-Length', str(len(body))); self.end_headers()
         self.wfile.write(body)
@@ -31,7 +33,7 @@ trap 'stop 1 2 3; rm -rf "$tmp"' EXIT
 start() {
     stop "$1"
     rm -f "$tmp/nodes/$1.json.up"
-    python3 "$tmp/node.py" "seed$1" "127.$1.0.1" "${2:-peer page}" "$tmp/nodes/$1.json" &
+    python3 "$tmp/node.py" "seed$1" "127.$1.0.1" "${2:-peer page}" "$tmp/nodes/$1.json" "${ids[$1]}" &
     pid[$1]=$!
     for _ in $(seq 100); do [ -e "$tmp/nodes/$1.json.up" ] && return; sleep 0.05; done
     bad "stand-in node $1 didn't start"
@@ -60,12 +62,14 @@ PY
 status() { python3 "$tmp/status.py" "$1" "$tmp/nodes/$1.json" "${2:-{\}}" "${3:-}"; }
 id() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["node_id"])' "$tmp/nodes/$1.json"; }
 for n in 1 2 3; do status $n; ids[n]=$(id $n); done
-# list NAME=HOST...: nodes.json with those nodes (N of seedN gives its ID).
-list() {
+# entries NAME=HOST...: those nodes as a JSON list (N of seedN gives its ID).
+entries() {
     local n nodes=""
     for n in "$@"; do nodes+="${nodes:+, }{\"name\": \"${n%=*}\", \"host\": \"${n#*=}\", \"port\": 19333, \"node_id\": \"${ids[${n:4:1}]}\"}"; done
-    echo "{\"alerts\": {\"hours_without_block\": 3, \"disk_percent\": 70}, \"nodes\": [$nodes]}" > "$tmp/permanent/nodes.json"
+    echo "[$nodes]"
 }
+# list NAME=HOST...: nodes.json with those nodes.
+list() { echo "{\"alerts\": {\"hours_without_block\": 3, \"disk_percent\": 70}, \"nodes\": $(entries "$@")}" > "$tmp/permanent/nodes.json"; }
 three() { list seed1=127.1.0.1 seed2=127.2.0.1 seed3=127.3.0.1; }
 
 # GitHub: $tmp/issues.json, and each call that changes something in $tmp/calls.
@@ -76,10 +80,12 @@ store = '$tmp/issues.json'
 issues = json.load(open(store)) if os.path.exists(store) else []
 api, _, method, path = sys.argv[1:5]
 fields = json.load(sys.stdin) if '--input' in sys.argv else {}
-assert api == 'api' and path.startswith('repos/o/r/'), sys.argv
+assert api == 'api' and path.startswith('repos/o/r'), sys.argv
 if os.environ.get('GITHUB_DOWN'): sys.exit('gh: HTTP 503')
 path = path[len('repos/o/r/'):]
-if method == 'GET':
+if method == 'GET' and not path:
+    result = {'private': os.environ['GITHUB_IS'] == 'private'}
+elif method == 'GET':
     page = int(re.fullmatch(r'issues\?state=open&per_page=100&page=(\d+)', path)[1])
     result = [i for i in issues if i['state'] == 'open'][::-1][100 * (page - 1):100 * page]
 else:
@@ -95,7 +101,17 @@ else:
 print(json.dumps(result))
 PY
 chmod +x "$tmp/bin/gh"
-watch() { : > "$tmp/calls"; PATH="$tmp/bin:$PATH" GITHUB_REPOSITORY=o/r WATCH_PAUSE="${PAUSE:-0}" python3 "$tmp/permanent/watch.py"; }
+# watch: one check, in a public repository. What it prints and what it sends
+# GitHub is kept in $tmp/shown.
+watch() {
+    local rc=0
+    : > "$tmp/calls"
+    env PATH="$tmp/bin:$PATH" GITHUB_REPOSITORY=o/r GITHUB_IS=public WATCH_PAUSE="${PAUSE:-0}" \
+        "${check[@]}" 2>&1 | tee -a "$tmp/shown" || rc=$?
+    cat "$tmp/calls" >> "$tmp/shown"
+    return $rc
+}
+check=(python3 "$tmp/permanent/watch.py")
 clean() { rm -f "$tmp/issues.json"; }
 calls() { cat "$tmp/calls"; }
 # quiet DESCRIPTION: it runs and tells GitHub nothing.
@@ -135,7 +151,7 @@ status 1 "{'time': -3700}"; opens "a status an hour old" "seed1's status is 1 h 
 status 1 "{'node': 'storage failed'}"; opens "a failed store" "seed1's node can't store blocks"
 echo "{\"time\": $(date +%s), \"node\": \"no answer\", \"disk_used_percent\": 40}" > "$tmp/nodes/1.json"
 opens "a node that doesn't answer" "seed1's node isn't running, or doesn't answer"
-status 1 "{'id': 9}"; opens "another identity" "seed1's node ID isn't the one in nodes.json"
+status 1 "{'id': 9}"; opens "another identity" "seed1's node ID isn't the listed one"
 echo '{"node": "starting"}' > "$tmp/nodes/1.json"; opens "a status that isn't there yet" "seed1's status page, TCP 19335, gives no valid status"
 status 1 "{'node': 'ok @everyone'}"; opens "a state there is no such thing as" "seed1's status page, TCP 19335, gives no valid status"
 for junk in '<b>@everyone</b>' '[[[[' "{\"time\": 1, \"node\": \"ok\", \"disk_used_percent\": \"@everyone\"}"; do
@@ -178,15 +194,38 @@ status 1 "{'no_peers_since': $((now - 1200))}"; clean; quiet "no peers for 20 mi
 status 1 "{'no_peers_since': $((now - 5400))}"; opens "no peers for an hour and a half" "seed1 has had no peers for 1 h 30 min"
 status 1 "{'no_peers_since': $((now - 9000))}"; quiet "  ...and an hour later, nothing new"
 status 1
-list seed1=127.1.0.1 seed2=127.2.0.1 seed3=no-such-host.invalid; opens "a name that isn't in DNS" "seed3's name, no-such-host.invalid, has no IPv4 address"
+list seed1=127.1.0.1 seed2=127.2.0.1 seed3=no-such-host.invalid; opens "a name that isn't in DNS" "seed3's DNS name has no IPv4 address"
 list seed1=127.1.0.1 seed2=localhost seed3=127.0.0.1; stop 1 2 3
-opens "two nodes in one /16" "seed2 and seed3 are in one network (127.0.0.0/16)"
+opens "two nodes in one /16" "seed2 and seed3 are in one network (their addresses share a /16)"
 
 three; for n in 1 3; do start $n; done; clean
-(sleep 1.5; exec python3 "$tmp/node.py" seed2 127.2.0.1 "peer page" "$tmp/nodes/2.json") & pid[2]=$!
+(sleep 1.5; exec python3 "$tmp/node.py" seed2 127.2.0.1 "peer page" "$tmp/nodes/2.json" "${ids[2]}") & pid[2]=$!
 PAUSE=2 quiet "a node that answers on the second try: nothing to say"
 echo '[{"number": 1, "state": "open", "user": {"login": "someone"}, "body": "<!-- permanent-testnet-watch [\"seed3 down\"] -->"}]' > "$tmp/issues.json"
 stop 3; watch > /dev/null
 contains "someone else's look-alike issue isn't used" "$(calls)" "POST issues {"
 GITHUB_DOWN=1 refuses "GitHub not answering fails the run" watch
+
+# The private trial's repository: private-nodes.json, and a checkout of this
+# one with nothing published. watch now does what private-watch.yml says.
+list; start 3; clean
+mkdir -p "$tmp/trial/testnet"; mv "$tmp/permanent" "$tmp/trial/testnet/"
+entries seed1=127.1.0.1 seed2=127.2.0.1 seed3=127.3.0.1 > "$tmp/trial/private-nodes.json"
+sed -n '/^        run: |$/,$p' "$root/permanent/private-watch.yml" | sed 1d > "$tmp/trial/run"
+setting=$(sed -n 's/^ *\(WATCH_PEER_PORT\): "\(.*\)"$/\1=\2/p' "$root/permanent/private-watch.yml")
+[ "$(wc -l < "$tmp/trial/run") $setting" = "2 WATCH_PEER_PORT=no" ] || bad "private-watch.yml isn't what this test expects: $setting, $(cat "$tmp/trial/run")"
+check=(env -C "$tmp/trial" GITHUB_IS=private "$setting" bash -e run)
+quiet "three private nodes: nothing to say"
+contains "  ...but they were checked" "$(cat "$tmp/out")" "seed3: peer port not tested, node ok, height 100"
+start 3 page; quiet "a peer port that GitHub isn't let in to: nothing to say"
+stop 3; opens "a private node down" "seed3's status page, TCP 19335, gives no valid status"
+check=(env -C "$tmp/trial" GITHUB_IS=private WATCH_PEER_PORT=yes bash -e run)
+opens "  ...and if everyone is let in" "seed3 is down: neither its peer port nor its status page answers"
+start 3 page; opens "  ...a closed peer port too" "seed3's peer port, TCP 19333, doesn't answer"
+start 3; clean; check=(env -C "$tmp/trial" bash -e run)
+refuses "a private list in a public repository" watch
+contains "  ...is refused for that" "$(cat "$tmp/out")" "This repository is public"
+lacks "  ...and nothing is checked" "$(cat "$tmp/out" "$tmp/calls")" seed
+if shown=$(grep -m 3 -e '127\.' -e no-such-host -e localhost "$tmp/shown"); then bad "a host or an address was shown: $shown"
+else ok "in all of this, no host and no address was shown ($(wc -l < "$tmp/shown") lines)"; fi
 finish
