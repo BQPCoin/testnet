@@ -46,9 +46,9 @@ set -euo pipefail
 
 # The release, and its binaries' digests: SHAKE256, 256 bits
 # (openssl dgst -shake256 -xoflen 32 FILE).
-version=0.1.0-rc.1
-digest_x86_64=9d1f08775bee4303cc9cb954ace0d5fba827758735e51b3c82e883848b998200
-digest_aarch64=831d937dee7952e055716b5591cad3f64992c5a9875d56ca2dec37cd6d658a4c
+version=0.1.0-rc.2
+digest_x86_64=9e9f9b387825b7bff77a0c0e7f58adcf08252e313721aba1b5cb223f7270ab7b
+digest_aarch64=f65637c9afe188e2e0ec3d4ce8442483d1086e1fe42842a6eb2f12c57dbb3c23
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 releases=${BQPCOIN_RELEASES:-https://github.com/BQPCoin/BQPCoin/releases/download}
